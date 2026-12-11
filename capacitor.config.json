@@ -1,0 +1,6 @@
+{
+  "appId": "de.mtheile.aufmass",
+  "appName": "Aufmaß",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
