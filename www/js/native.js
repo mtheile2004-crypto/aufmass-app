@@ -2,8 +2,11 @@
 const Cap = window.Capacitor;
 export const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 
+// registerPlugin kommt aus lib/capacitor.js (window.capacitorExports)
+const register = (window.capacitorExports && window.capacitorExports.registerPlugin) || (Cap && Cap.registerPlugin);
+
 function plugin(name) {
-  if (isNative && Cap.registerPlugin) return Cap.registerPlugin(name);
+  if (isNative && register) return register(name);
   return null;
 }
 
