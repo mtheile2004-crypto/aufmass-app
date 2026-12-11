@@ -4,7 +4,8 @@ import { startGps, onFix, lastFix, accuracyClass } from '../gps.js';
 import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
-import { toLocal, area, length, dist, fmtM, fmtM2, averageFixes, utmZone } from '../geo.js';
+import { toLocal, area, length, dist, fmtM, fmtM2, averageFixes } from '../geo.js';
+import { visibleElements, referenceCandidates, buildJson, drawPlan, buildPdf, saveFile, safeName } from '../export.js';
 
 const L = window.L;
 
@@ -29,6 +30,7 @@ function parseNum(s) { if (s == null) return null; const t = String(s).trim().re
 
 export function showProject(root, { id }, nav) {
   root.appendChild(h(`<div class="topbar"><button class="icon-btn" data-a="back">←</button><h1>…</h1>
+    <button class="icon-btn" data-a="export" aria-label="Exportieren">⇪</button>
     <button class="icon-btn" data-a="list" aria-label="Elemente">☰</button></div>`));
   const wrap = h(`<div class="map-wrap"><div id="map"></div>
     <div class="map-btns">
@@ -50,6 +52,7 @@ export function showProject(root, { id }, nav) {
 
   root.querySelector('[data-a=back]').onclick = () => nav.back();
   root.querySelector('[data-a=list]').onclick = () => openElementList();
+  root.querySelector('[data-a=export]').onclick = () => openExport();
   wrap.querySelector('[data-a=center]').onclick = () => { follow = true; map.centerOnMe(); };
   wrap.querySelector('[data-a=fit]').onclick = () => fitAll();
   wrap.querySelector('[data-a=layer]').onclick = () => toast(map.toggleLayer());
@@ -111,7 +114,7 @@ export function showProject(root, { id }, nav) {
   function toStartText() {
     const fix = lastFix(), el = measuring;
     if (!el || el.kind !== 'flaeche' || el.points.length < 2 || !fix) return '';
-    const [a, b] = toLocal([el.points[0], fix], utmZone(el.points[0].lon));
+    const [a, b] = toLocal([el.points[0], fix]);
     return `Abstand zum Startpunkt: <b>${fmtM(dist(a, b))}</b>`;
   }
 
@@ -418,6 +421,57 @@ export function showProject(root, { id }, nav) {
         m.querySelectorAll('.el-row').forEach(r => r.onclick = () => { const el = els[+r.dataset.i]; close(); elementMenu(el); });
       };
       draw();
+    });
+  }
+
+  // ---------- Export ----------
+  function openExport() {
+    if (!project) return;
+    if (measuring) { toast('Erst die laufende Messung abschließen'); return; }
+    const vis = visibleElements(project);
+    const hidden = project.elemente.length - vis.length;
+    if (!vis.length) { toast('Keine sichtbaren Elemente zum Exportieren'); return; }
+    const cands = referenceCandidates(project);
+    const saved = project.bezug || [];
+    openModal((m, close) => {
+      const opt = (sel) => '<option value="">(keiner)</option>' + cands.map(c => `<option value="${esc(c.key)}" ${c.key === sel ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+      m.innerHTML = `<h2>Exportieren</h2>
+        <p>${vis.length} sichtbare ${vis.length === 1 ? 'Element wird' : 'Elemente werden'} exportiert.${hidden ? ` ${hidden} ausgeblendete oder offene bleiben draußen.` : ''}</p>
+        <label class="field"><span>Format</span><select data-f="fmt">
+          <option value="json">JSON für den Gartenplaner</option><option value="pdf">PDF (Plan und Liste)</option><option value="png">PNG (Bild)</option></select></label>
+        <details ${saved.length ? 'open' : ''}><summary style="padding:6px 0;color:var(--green-dark);font-weight:600">Bezugspunkte (optional)</summary>
+          <p style="font-size:14px;color:var(--muted)">Zwei gut erkennbare Punkte, z. B. zwei Hausecken. Damit legst du das Aufmaß im Gartenplaner passgenau auf das Luftbild.</p>
+          <label class="field"><span>Bezugspunkt 1 (Nullpunkt)</span><select data-f="r1">${opt(saved[0])}</select></label>
+          <label class="field"><span>Bezugspunkt 2</span><select data-f="r2">${opt(saved[1])}</select></label>
+        </details>
+        <div class="row"><button class="btn secondary" data-a="save">Auf Handy speichern</button><button class="btn" data-a="share">Senden …</button></div>`;
+      const go = async (share) => {
+        const fmt = m.querySelector('[data-f=fmt]').value;
+        const r1 = m.querySelector('[data-f=r1]').value, r2v = m.querySelector('[data-f=r2]').value;
+        const refs = [r1, r2v].filter(Boolean);
+        if (refs.length === 1) { toast('Bitte zwei Bezugspunkte wählen oder keinen'); return; }
+        if (refs.length === 2 && r1 === r2v) { toast('Die Bezugspunkte müssen verschieden sein'); return; }
+        project.bezug = refs; await save();
+        const base = safeName(project.name) + '_' + new Date().toISOString().slice(0, 10);
+        try {
+          let res;
+          if (fmt === 'json') {
+            res = await saveFile(base + '.json', JSON.stringify(buildJson(project, refs), null, 2), 'application/json', { share });
+          } else if (fmt === 'png') {
+            const c = drawPlan(project, refs, 2400, 1700);
+            res = await saveFile(base + '.png', c.toDataURL('image/png').split(',')[1], 'image/png', { binary: true, share });
+          } else {
+            const doc = buildPdf(project, refs);
+            res = await saveFile(base + '.pdf', doc.output('datauristring').split(',')[1], 'application/pdf', { binary: true, share });
+          }
+          close();
+          if (!share) toast('Gespeichert unter ' + res.where, 5000);
+        } catch (e) {
+          if (!/cancel/i.test(e.message || '')) toast('Export fehlgeschlagen: ' + (e.message || e), 6000);
+        }
+      };
+      m.querySelector('[data-a=save]').onclick = () => go(false);
+      m.querySelector('[data-a=share]').onclick = () => go(true);
     });
   }
 

@@ -3,7 +3,7 @@ import { settings } from '../store.js';
 import { getVersion, checkForUpdate, installUpdate, DOWNLOAD_PAGE } from '../updater.js';
 
 export function showInfo(root, _args, nav) {
-  root.appendChild(h(`<div class="topbar"><button class="icon-btn" data-a="back">←</button><h1>Info und Updates</h1></div>`));
+  root.appendChild(h(`<div class="topbar"><button class="icon-btn" data-a="back">←</button><h1>Einstellungen und Hilfe</h1></div>`));
   const content = h('<div class="content"></div>');
   root.appendChild(content);
   root.querySelector('[data-a=back]').onclick = () => nav.back();
@@ -24,13 +24,11 @@ export function showInfo(root, _args, nav) {
     </div>
     <p style="color:var(--muted);font-size:14px;margin:0 4px">Längeres Mitteln macht Punkte etwas genauer. Dabei das Handy ruhig auf dem Punkt halten.</p>
     <div class="section-title">Anleitung</div>
-    <div class="info-list" style="padding:14px;line-height:1.5">
-      Die ausführliche Anleitung folgt mit dem nächsten Update.<br><br>
-      <b>Kurz:</b> Projekt anlegen, Projekt öffnen, Position abwarten (grüner Punkt unten), messen.
-    </div>
+    <button class="btn block" data-a="manual">📖 Anleitung öffnen</button>
     <div class="section-title">Download-Seite</div>
     <div class="info-list" style="padding:14px;word-break:break-all">${esc(DOWNLOAD_PAGE)}</div>`;
 
+  content.querySelector('[data-a=manual]').onclick = () => nav.go('manual');
   const mittel = content.querySelector('[data-f=mittel]');
   mittel.value = String(settings.get('mittelung', 3));
   mittel.onchange = () => { settings.set('mittelung', Number(mittel.value)); toast('Gespeichert'); };

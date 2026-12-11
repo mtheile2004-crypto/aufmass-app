@@ -3,12 +3,13 @@ import { closeTopModal } from './ui.js';
 import { showHome } from './screens/home.js';
 import { showProject } from './screens/project.js';
 import { showInfo } from './screens/info.js';
+import { showManual } from './screens/manual.js';
 
 // Sehr einfacher Navigationsstapel: jeder Eintrag ist {screen, args}
 const stack = [];
 let cleanup = null;
 
-const screens = { home: showHome, project: showProject, info: showInfo };
+const screens = { home: showHome, project: showProject, info: showInfo, manual: showManual };
 
 function render() {
   const top = stack[stack.length - 1];

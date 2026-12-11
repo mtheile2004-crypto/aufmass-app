@@ -22,11 +22,27 @@ export function toUtm(lat, lon, zone = utmZone(lon)) {
   return { e, n };
 }
 
-// Wandelt eine Liste von {lat, lon} in lokale Meter {x, y} (gleiche Zone für alle).
-export function toLocal(points, zone) {
+// Meter pro Grad an der Breite lat (genau genug für Baustellen bis einige km).
+export function metersPerDeg(lat) {
+  const p = lat * D;
+  return {
+    lat: 111132.92 - 559.82 * Math.cos(2 * p) + 1.175 * Math.cos(4 * p),
+    lon: 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p),
+  };
+}
+
+// Lokale ebene Koordinaten in Metern: x nach Osten, y nach Norden, bezogen auf origin {lat, lon}.
+// Nordrichtung bleibt exakt erhalten (anders als bei UTM, wo das Gitter leicht gedreht ist).
+export function enu(p, origin) {
+  const m = metersPerDeg(origin.lat);
+  return { x: (p.lon - origin.lon) * m.lon, y: (p.lat - origin.lat) * m.lat };
+}
+
+// Wandelt eine Liste von {lat, lon} in lokale Meter {x, y}.
+export function toLocal(points) {
   if (!points.length) return [];
-  const z = zone || utmZone(points[0].lon);
-  return points.map(p => { const u = toUtm(p.lat, p.lon, z); return { x: u.e, y: u.n }; });
+  const o = points[0];
+  return points.map(p => enu(p, o));
 }
 
 export function dist(p, q) { return Math.hypot(q.x - p.x, q.y - p.y); }

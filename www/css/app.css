@@ -107,3 +107,9 @@ input, select { font: inherit; }
 
 .me-marker { width: 18px; height: 18px; border-radius: 9px; background: #1976d2; border: 3px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.5); }
 [hidden] { display: none !important; }
+.manual details { padding: 0 14px; }
+.manual summary { padding: 14px 0; font-weight: 700; font-size: 18px; color: var(--green-dark); }
+.manual .body { padding-bottom: 12px; line-height: 1.5; }
+.manual ol, .manual ul { padding-left: 20px; margin: 6px 0; }
+.manual li { margin-bottom: 6px; }
+.manual p { margin: 6px 0 10px; }

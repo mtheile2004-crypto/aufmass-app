@@ -42,7 +42,9 @@ export function showHome(root, _args, nav) {
     content.innerHTML = '';
     if (!projects.length) {
       content.appendChild(h(`<div class="empty"><div class="big">📐</div>
-        <p><b>Noch keine Projekte.</b></p><p>Tippe unten auf „Neues Projekt“ und gib der Baustelle einen Namen. Danach kannst du direkt messen.</p></div>`));
+        <p><b>Noch keine Projekte.</b></p><p>Tippe unten auf „Neues Projekt“ und gib der Baustelle einen Namen. Danach kannst du direkt messen.</p>
+        <p><button class="btn secondary" data-a="manual">📖 Anleitung lesen</button></p></div>`));
+      content.querySelector('[data-a=manual]').onclick = () => nav.go('manual');
       return;
     }
     for (const p of projects) {
