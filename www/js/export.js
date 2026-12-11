@@ -49,6 +49,9 @@ export function buildJson(project, refKeys = []) {
   if (!loc) return null;
   const elemente = [];
   const hoehen = [];
+  // Kurze, stabile Kennungen für Flächen (f1, f2, …) in der Reihenfolge des Projekts
+  const flaechen = loc.els.filter(e => e.kind === 'flaeche');
+  const idOf = e => 'f' + (flaechen.indexOf(e) + 1);
   for (const el of loc.els) {
     if (el.kind === 'punkt') {
       const p = loc.xy(el.points[0]);
@@ -67,6 +70,18 @@ export function buildJson(project, refKeys = []) {
     }
     const o = { typ: el.typ, name: el.name, geschlossen: el.kind === 'flaeche', punkte: el.points.map(loc.xy) };
     if (el.typ === 'leitung' && el.art) o.art = el.art;
+    if (el.kind === 'flaeche') {
+      o.id = idOf(el);
+      // Nur Abzugsflächen, die auch exportiert werden (eingeblendet)
+      const sichtbar = (el.abzug || []).filter(id => loc.els.some(e => e.id === id));
+      const ab = sichtbar.length ? subtractInfo(project, { ...el, abzug: sichtbar }) : null;
+      if (ab) {
+        // Erweiterung: Gesamtfläche mit herausgerechneten Flächen (siehe aufmass_format.md, Abschnitt Abzugsflächen)
+        o.abzug = sichtbar.map(id => idOf(loc.els.find(e => e.id === id)));
+        o.flaeche_brutto = r2(ab.brutto);
+        o.flaeche_netto = r2(ab.netto);
+      }
+    }
     elemente.push(o);
     el.points.forEach((pt, i) => {
       if (pt.h != null) { const p = loc.xy(pt); hoehen.push({ typ: 'hoehe', name: `${el.name} P${i + 1}`, x: p.x, y: p.y, h: pt.h }); }

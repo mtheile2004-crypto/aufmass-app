@@ -1,0 +1,33 @@
+{
+  "format": "gartenplaner-aufmass",
+  "version": 1,
+  "name": "Garten Müller",
+  "datum": "2026-12-11",
+  "einheit": "m",
+  "punkte_ref": [
+    { "name": "Hausecke A", "x": 0.00, "y": 0.00 },
+    { "name": "Hausecke B", "x": 12.40, "y": 0.00 }
+  ],
+  "elemente": [
+    {
+      "typ": "gebaeude", "name": "Haus", "geschlossen": true,
+      "punkte": [ { "x": 0.00, "y": 0.00 }, { "x": 12.40, "y": 0.00 }, { "x": 12.40, "y": 9.10 }, { "x": 0.00, "y": 9.10 } ]
+    },
+    {
+      "typ": "terrasse", "name": "Terrasse", "geschlossen": true,
+      "punkte": [ { "x": 2.00, "y": 9.10 }, { "x": 8.00, "y": 9.10 }, { "x": 8.00, "y": 12.60 }, { "x": 2.00, "y": 12.60 } ]
+    },
+    {
+      "typ": "beet", "name": "Beet Süd", "geschlossen": true,
+      "punkte": [ { "x": 9.00, "y": 14.00 }, { "x": 14.50, "y": 14.00 }, { "x": 14.50, "y": 16.20 }, { "x": 9.00, "y": 16.20 } ]
+    },
+    {
+      "typ": "zaun", "name": "Zaun Nachbar", "geschlossen": false,
+      "punkte": [ { "x": -3.00, "y": -2.00 }, { "x": -3.00, "y": 20.00 }, { "x": 16.00, "y": 20.00 } ]
+    },
+    { "typ": "hoehe", "name": "OKFF", "x": 3.00, "y": 9.30, "h": 0.00 },
+    { "typ": "hoehe", "name": "Rasen hinten", "x": 6.00, "y": 18.00, "h": -0.35 },
+    { "typ": "baum", "name": "Walnuss", "x": 5.20, "y": 16.00, "durchmesser": 6.00 },
+    { "typ": "punkt", "art": "schacht", "name": "Kontrollschacht", "x": 12.90, "y": 10.20 }
+  ]
+}
