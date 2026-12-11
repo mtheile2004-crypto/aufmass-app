@@ -1,45 +1,448 @@
-import { loadProject } from '../store.js';
-import { h, esc, toast } from '../ui.js';
-import { startGps, onFix, accuracyClass } from '../gps.js';
+import { loadProject, saveProject, newId, settings } from '../store.js';
+import { h, esc, toast, openModal, confirmDialog, menu, prompt } from '../ui.js';
+import { startGps, onFix, lastFix, accuracyClass } from '../gps.js';
 import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
+import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
+import { toLocal, area, length, dist, fmtM, fmtM2, averageFixes, utmZone } from '../geo.js';
+
+const L = window.L;
+
+// Kennzahl eines Elements als Text (Fläche, Länge, Höhe …)
+export function elementMeasure(el) {
+  const pts = el.points || [];
+  if (el.kind === 'punkt') {
+    const p = pts[0];
+    if (!p) return 'noch nicht gemessen';
+    if (el.typ === 'hoehe') return p.h != null ? `Höhe ${fmtNum(p.h)} m` : 'ohne Höhe';
+    if (el.typ === 'baum' && el.durchmesser) return `Krone ${fmtNum(el.durchmesser)} m`;
+    return `± ${p.acc.toFixed(1)} m`;
+  }
+  if (!pts.length) return 'noch keine Punkte';
+  const xy = toLocal(pts);
+  if (el.kind === 'flaeche') return pts.length >= 3 ? `${fmtM2(area(xy))} · Umfang ${fmtM(length(xy, true))}` : `${pts.length} Punkte`;
+  return `${fmtM(length(xy))} · ${pts.length} Punkte`;
+}
+
+function fmtNum(v) { return Number(v).toLocaleString('de-DE', { maximumFractionDigits: 3 }); }
+function parseNum(s) { if (s == null) return null; const t = String(s).trim().replace(',', '.'); if (t === '') return null; const v = Number(t); return Number.isFinite(v) ? v : NaN; }
 
 export function showProject(root, { id }, nav) {
-  root.appendChild(h(`<div class="topbar"><button class="icon-btn" data-a="back">←</button><h1>…</h1></div>`));
+  root.appendChild(h(`<div class="topbar"><button class="icon-btn" data-a="back">←</button><h1>…</h1>
+    <button class="icon-btn" data-a="list" aria-label="Elemente">☰</button></div>`));
   const wrap = h(`<div class="map-wrap"><div id="map"></div>
     <div class="map-btns">
       <button class="map-btn" data-a="center" aria-label="Auf meine Position">◎</button>
+      <button class="map-btn" data-a="fit" aria-label="Alles zeigen">⤢</button>
       <button class="map-btn" data-a="layer" aria-label="Kartenart">🗺</button>
     </div></div>`);
   root.appendChild(wrap);
-  const bar = h(`<div class="gpsbar"><div class="gps-dot"></div>
-    <div class="gps-text"><div class="gps-acc">GPS wird gesucht …</div><div class="gps-sub">Bitte draußen unter freiem Himmel stehen</div></div></div>`);
-  root.appendChild(bar);
-  root.querySelector('[data-a=back]').onclick = () => nav.back();
+  const panel = h('<div class="panel"></div>');
+  root.appendChild(panel);
 
   let project = null;
+  let measuring = null; // Element, das gerade gemessen wird
+  let averaging = false;
   const map = createMap(wrap.querySelector('#map'));
+  const lmap = map.leaflet;
+  const drawLayer = L.layerGroup().addTo(lmap);
   let follow = true;
+
+  root.querySelector('[data-a=back]').onclick = () => nav.back();
+  root.querySelector('[data-a=list]').onclick = () => openElementList();
   wrap.querySelector('[data-a=center]').onclick = () => { follow = true; map.centerOnMe(); };
-  wrap.querySelector('[data-a=layer]').onclick = () => { const name = map.toggleLayer(); toast(name); };
+  wrap.querySelector('[data-a=fit]').onclick = () => fitAll();
+  wrap.querySelector('[data-a=layer]').onclick = () => toast(map.toggleLayer());
   map.onUserMove(() => { follow = false; });
 
-  loadProject(id).then(p => { project = p; root.querySelector('.topbar h1').textContent = p.name; })
-    .catch(e => { toast('Projekt nicht gefunden'); console.error(e); nav.back(); });
+  async function save() { try { await saveProject(project); } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message, 5000); } }
 
-  const dot = bar.querySelector('.gps-dot');
-  const accEl = bar.querySelector('.gps-acc');
-  const subEl = bar.querySelector('.gps-sub');
+  // ---------- Zeichnen ----------
+  function redraw() {
+    drawLayer.clearLayers();
+    if (!project) return;
+    for (const el of project.elemente) {
+      if (!el.visible && el !== measuring) continue;
+      const info = typeInfo(el);
+      const color = info.color;
+      const lls = el.points.map(p => [p.lat, p.lon]);
+      const active = el === measuring;
+      if (el.kind === 'punkt') {
+        if (!lls.length) continue;
+        const m = L.circleMarker(lls[0], { radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).addTo(drawLayer);
+        m.bindTooltip(esc(el.name), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' });
+        m.on('click', () => elementMenu(el));
+        if (el.typ === 'baum' && el.durchmesser) L.circle(lls[0], { radius: el.durchmesser / 2, color, weight: 1, fillOpacity: 0.15, interactive: false }).addTo(drawLayer);
+        continue;
+      }
+      if (lls.length >= 2) {
+        const style = { color: active ? '#ffeb3b' : color, weight: active ? 4 : 3, fillColor: color, fillOpacity: 0.3 };
+        const shape = (el.kind === 'flaeche' && (lls.length >= 3) && !active) ? L.polygon(lls, style) : L.polyline(lls, style);
+        if (el.kind === 'flaeche' && active && lls.length >= 3) L.polyline([lls[lls.length - 1], lls[0]], { color: '#ffeb3b', weight: 2, dashArray: '6 6', interactive: false }).addTo(drawLayer);
+        shape.addTo(drawLayer);
+        if (!active) {
+          shape.bindTooltip(esc(el.name), { permanent: true, direction: 'center', className: 'lbl' });
+          shape.on('click', () => elementMenu(el));
+        }
+      }
+      el.points.forEach((p, i) => {
+        const v = L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 2, fillColor: active ? '#ffeb3b' : color, fillOpacity: 1 }).addTo(drawLayer);
+        if (p.h != null) v.bindTooltip(`${fmtNum(p.h)}`, { permanent: true, direction: 'top', offset: [0, -6], className: 'lbl-h' });
+        v.on('click', (e) => { L.DomEvent.stopPropagation(e); pointDialog(el, i); });
+      });
+    }
+  }
+
+  function fitAll() {
+    const lls = [];
+    project?.elemente.forEach(el => { if (el.visible) el.points.forEach(p => lls.push([p.lat, p.lon])); });
+    if (lls.length) { follow = false; lmap.fitBounds(L.latLngBounds(lls).pad(0.2), { maxZoom: 21 }); }
+    else toast('Noch nichts gemessen');
+  }
+
+  // ---------- Unteres Bedienfeld ----------
+  function gpsHtml() {
+    const fix = lastFix();
+    return `<div class="gpsline"><div class="gps-dot ${fix ? accuracyClass(fix.acc) : ''}"></div>
+      <div class="gps-text"><span class="gps-acc">${fix ? '± ' + (fix.acc < 10 ? fix.acc.toFixed(1) : Math.round(fix.acc)) + ' m' : 'GPS wird gesucht …'}</span>
+      <span class="gps-sub">${fix ? (fix.acc <= 3 ? 'gute Genauigkeit' : fix.acc <= 8 ? 'mittlere Genauigkeit' : 'ungenau, freie Sicht suchen') : ''}</span></div></div>`;
+  }
+
+  function toStartText() {
+    const fix = lastFix(), el = measuring;
+    if (!el || el.kind !== 'flaeche' || el.points.length < 2 || !fix) return '';
+    const [a, b] = toLocal([el.points[0], fix], utmZone(el.points[0].lon));
+    return `Abstand zum Startpunkt: <b>${fmtM(dist(a, b))}</b>`;
+  }
+
+  // Aktualisiert nur GPS-Zeile und Abstand, ohne die Knöpfe neu zu bauen.
+  function updateLive() {
+    const g = panel.querySelector('.gpsline');
+    if (g) g.outerHTML = gpsHtml();
+    const t = panel.querySelector('.tostart');
+    if (t) t.innerHTML = toStartText();
+  }
+
+  function renderPanel() {
+    const gps = gpsHtml();
+    if (!measuring) {
+      panel.innerHTML = gps + `<div class="btnrow">
+        <button class="btn big" data-k="flaeche">▱ Fläche</button>
+        <button class="btn big" data-k="linie">〰 Linie</button>
+        <button class="btn big" data-k="punkt">• Punkt</button></div>`;
+      panel.querySelectorAll('[data-k]').forEach(b => b.onclick = () => startNew(b.dataset.k));
+      return;
+    }
+    const el = measuring;
+    const n = el.points.length;
+    let info = `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
+    if (n >= 2) {
+      const xy = toLocal(el.points);
+      if (el.kind === 'flaeche' && n >= 3) info += ` · ${fmtM2(area(xy))}`;
+      else info += ` · ${fmtM(length(xy))}`;
+    }
+    const toStart = el.kind === 'flaeche' ? `<div class="tostart">${toStartText()}</div>` : '';
+    const canFinish = el.kind === 'flaeche' ? n >= 3 : el.kind === 'linie' ? n >= 2 : false;
+    const secs = settings.get('mittelung', 3);
+    panel.innerHTML = gps + `<div class="measure-head"><b>${esc(el.name)}</b> <span>${esc(kindLabel(el.kind))} · ${info}</span></div>${toStart}
+      <button class="btn huge" data-a="shot" ${averaging ? 'disabled' : ''}>${averaging ? 'Messe …' : '📍 Punkt messen'}</button>
+      <div class="btnrow">
+        <button class="btn secondary" data-a="cancel">${el.kind === 'punkt' ? 'Abbrechen' : '✕ Abbrechen'}</button>
+        ${el.kind !== 'punkt' ? `<button class="btn secondary" data-a="undo" ${n ? '' : 'disabled'}>↶ Zurück</button>
+        <button class="btn" data-a="finish" ${canFinish ? '' : 'disabled'}>✓ Abschließen</button>` : ''}
+      </div>
+      <div class="hint">${averaging ? `Bitte still halten, ${secs} Sekunden Mittelung …` : el.kind === 'flaeche' ? 'Ecke für Ecke ablaufen. Den Startpunkt nicht nochmal messen, die Fläche schließt sich beim Abschließen.' : el.kind === 'linie' ? 'Punkte entlang der Linie messen, dann abschließen.' : 'Auf den Punkt stellen und messen.'}</div>`;
+    panel.querySelector('[data-a=shot]').onclick = shoot;
+    panel.querySelector('[data-a=cancel]').onclick = cancelMeasure;
+    panel.querySelector('[data-a=undo]')?.addEventListener('click', undoPoint);
+    panel.querySelector('[data-a=finish]')?.addEventListener('click', finishMeasure);
+  }
+
+  // ---------- Messen ----------
+  async function startNew(kind) {
+    const res = await newElementDialog(kind);
+    if (!res) return;
+    const el = { id: newId('e'), kind, typ: res.typ, art: res.art || undefined, name: res.name, visible: true, offen: true, points: [], created: new Date().toISOString() };
+    project.elemente.push(el);
+    measuring = el;
+    await save();
+    redraw(); renderPanel();
+  }
+
+  function collectFixes(seconds) {
+    return new Promise((resolve, reject) => {
+      const fixes = [];
+      const startT = Date.now();
+      const unsub = onFix(f => { if (f.t >= startT - 1500 || Date.now() - f.t < 1500) fixes.push(f); });
+      setTimeout(() => {
+        unsub();
+        // Manche Geräte melden bei unveränderter Position keine neuen Werte: dann letzten Wert nehmen.
+        const lf = lastFix();
+        if (!fixes.length && lf && Date.now() - lf.t < 15000) fixes.push(lf);
+        if (!fixes.length) reject(new Error('Kein aktuelles GPS-Signal. Bitte kurz warten.'));
+        else resolve(fixes);
+      }, seconds * 1000);
+    });
+  }
+
+  async function shoot() {
+    const fix = lastFix();
+    if (!fix) { toast('Noch kein GPS-Signal. Bitte warten.'); return; }
+    if (fix.acc > 10) {
+      const ok = await confirmDialog('GPS ungenau', `Die Genauigkeit liegt gerade bei ± ${Math.round(fix.acc)} m. Trotzdem messen?`, { ok: 'Trotzdem messen' });
+      if (!ok) return;
+    }
+    averaging = true; renderPanel();
+    let pt;
+    try {
+      const secs = settings.get('mittelung', 3);
+      const fixes = secs > 0 ? await collectFixes(secs) : [lastFix()];
+      const avg = averageFixes(fixes);
+      pt = { lat: avg.lat, lon: avg.lon, acc: Math.round(avg.acc * 100) / 100, n: fixes.length, h: null, t: new Date().toISOString() };
+    } catch (e) {
+      toast(e.message); averaging = false; renderPanel(); return;
+    }
+    averaging = false;
+    if (navigator.vibrate) navigator.vibrate(80);
+    const el = measuring;
+    if (!el) return;
+    el.points.push(pt);
+    if (el.kind === 'punkt') {
+      await finishPointElement(el);
+      return;
+    }
+    toast(`Punkt ${el.points.length} gemessen (± ${pt.acc.toFixed(1)} m)`);
+    await save();
+    redraw(); renderPanel();
+  }
+
+  async function finishPointElement(el) {
+    if (el.typ === 'hoehe') {
+      const v = await prompt('Höhe eintragen', { label: 'Höhe in Metern (z. B. 0,00 oder -0,35). Leer lassen, wenn noch unbekannt.', type: 'text', ok: 'Speichern' });
+      const num = parseNum(v);
+      if (Number.isFinite(num)) el.points[0].h = num;
+    } else if (el.typ === 'baum') {
+      const v = await prompt('Kronendurchmesser', { label: 'Durchmesser der Krone in Metern (optional)', type: 'text', ok: 'Speichern' });
+      const num = parseNum(v);
+      if (Number.isFinite(num) && num > 0) el.durchmesser = num;
+    }
+    delete el.offen;
+    measuring = null;
+    await save();
+    toast(`„${el.name}“ gespeichert`);
+    redraw(); renderPanel();
+  }
+
+  async function undoPoint() {
+    if (!measuring || !measuring.points.length) return;
+    measuring.points.pop();
+    await save();
+    redraw(); renderPanel();
+  }
+
+  async function finishMeasure() {
+    const el = measuring;
+    delete el.offen;
+    measuring = null;
+    await save();
+    toast(`„${el.name}“ gespeichert: ${elementMeasure(el)}`, 4000);
+    redraw(); renderPanel();
+  }
+
+  async function cancelMeasure() {
+    const el = measuring;
+    if (el.points.length && el.kind !== 'punkt') {
+      const a = await menu('Messung beenden?', [
+        { label: 'Bisherige Punkte behalten (später fortsetzen)', value: 'keep' },
+        { label: 'Messung verwerfen', value: 'drop', danger: true },
+        { label: 'Weiter messen', value: null },
+      ]);
+      if (!a) return;
+      if (a === 'drop') project.elemente = project.elemente.filter(e => e !== el);
+    } else {
+      project.elemente = project.elemente.filter(e => e !== el);
+    }
+    measuring = null;
+    await save();
+    redraw(); renderPanel();
+  }
+
+  function continueMeasure(el) {
+    el.offen = true;
+    el.visible = true;
+    measuring = el;
+    redraw(); renderPanel();
+  }
+
+  // ---------- Dialoge ----------
+  function newElementDialog(kind, existing) {
+    const list = kind === 'flaeche' ? FLAECHEN : kind === 'linie' ? LINIEN : PUNKTE;
+    return openModal((m, close) => {
+      const opts = list.map((t, i) => `<option value="${i}">${esc(t.label)}</option>`).join('');
+      m.innerHTML = `<h2>${existing ? 'Typ und Name' : 'Neue ' + (kind === 'punkt' ? 'Punktmessung' : kindLabel(kind))}</h2>
+        <label class="field"><span>Was wird gemessen?</span><select data-f="typ">${opts}</select></label>
+        <label class="field" data-f="artwrap" hidden><span>Art der Leitung</span><select data-f="art"><option value="">(keine Angabe)</option>${LEITUNGSARTEN.map(a => `<option value="${a.art}">${esc(a.label)}</option>`).join('')}</select></label>
+        <label class="field"><span>Name</span><input data-f="name"></label>
+        <div class="row"><button class="btn secondary" data-a="no">Abbrechen</button><button class="btn" data-a="ok">${existing ? 'Speichern' : 'Los geht\'s'}</button></div>`;
+      const sel = m.querySelector('[data-f=typ]'), name = m.querySelector('[data-f=name]');
+      const artWrap = m.querySelector('[data-f=artwrap]'), art = m.querySelector('[data-f=art]');
+      let nameTouched = !!existing;
+      const defaultName = (t) => {
+        const same = project.elemente.filter(e => e.kind === kind && e.typ === t.typ && (e.art || '') === (t.art || '')).length;
+        return `${t.label.replace(/ \(.*\)/, '').replace(' / Pflanze', '')} ${same + 1}`;
+      };
+      const upd = () => {
+        const t = list[+sel.value];
+        artWrap.hidden = t.typ !== 'leitung';
+        if (!nameTouched) name.value = defaultName(t);
+      };
+      if (existing) {
+        const idx = list.findIndex(t => t.typ === existing.typ && (kind !== 'punkt' || existing.typ !== 'punkt' || (t.art || '') === (existing.art || '')));
+        sel.value = String(Math.max(0, idx));
+        name.value = existing.name;
+        if (existing.typ === 'leitung') art.value = existing.art || '';
+      } else {
+        const last = settings.get('lastTyp:' + kind, 0);
+        sel.value = String(last < list.length ? last : 0);
+      }
+      upd();
+      sel.onchange = upd;
+      name.oninput = () => { nameTouched = true; };
+      m.querySelector('[data-a=no]').onclick = () => close(null);
+      m.querySelector('[data-a=ok]').onclick = () => {
+        const t = list[+sel.value];
+        settings.set('lastTyp:' + kind, +sel.value);
+        close({ typ: t.typ, art: t.typ === 'leitung' ? (art.value || undefined) : t.art || undefined, name: name.value.trim() || defaultName(t) });
+      };
+    });
+  }
+
+  function pointDialog(el, i) {
+    const p = el.points[i];
+    return openModal((m, close) => {
+      m.innerHTML = `<h2>${esc(el.name)}: Punkt ${i + 1}</h2>
+        <p style="color:var(--muted)">Genauigkeit bei der Messung: ± ${p.acc.toFixed(1)} m${p.n ? ` (${p.n} Messungen gemittelt)` : ''}</p>
+        <label class="field"><span>Höhe in Metern (leer = keine)</span><input data-f="h" inputmode="decimal" value="${p.h != null ? String(p.h).replace('.', ',') : ''}" placeholder="z. B. 0,00"></label>
+        <div class="row"><button class="btn danger" data-a="del">Punkt löschen</button><button class="btn" data-a="ok">Speichern</button></div>`;
+      const inp = m.querySelector('[data-f=h]');
+      m.querySelector('[data-a=ok]').onclick = async () => {
+        const v = parseNum(inp.value);
+        if (Number.isNaN(v)) { toast('Bitte eine Zahl eingeben, z. B. -0,35'); return; }
+        p.h = v; await save(); redraw(); close(); renderPanel();
+      };
+      m.querySelector('[data-a=del]').onclick = async () => {
+        close();
+        if (!(await confirmDialog('Punkt löschen?', `Punkt ${i + 1} von „${el.name}“ wird entfernt.`, { ok: 'Löschen', danger: true }))) return;
+        el.points.splice(i, 1);
+        if (!el.points.length && el !== measuring) project.elemente = project.elemente.filter(e => e !== el);
+        await save(); redraw(); renderPanel();
+      };
+    });
+  }
+
+  function heightsDialog(el) {
+    return openModal((m, close) => {
+      m.innerHTML = `<h2>Höhen: ${esc(el.name)}</h2>
+        <p style="color:var(--muted)">Höhe in Metern je Punkt. Leere Felder werden nicht exportiert.</p>
+        ${el.points.map((p, i) => `<label class="field"><span>Punkt ${i + 1}</span><input data-i="${i}" inputmode="decimal" value="${p.h != null ? String(p.h).replace('.', ',') : ''}" placeholder="z. B. 0,00"></label>`).join('')}
+        <div class="row"><button class="btn secondary" data-a="no">Abbrechen</button><button class="btn" data-a="ok">Speichern</button></div>`;
+      m.querySelector('[data-a=no]').onclick = () => close();
+      m.querySelector('[data-a=ok]').onclick = async () => {
+        const vals = [...m.querySelectorAll('input')].map(inp => parseNum(inp.value));
+        if (vals.some(v => Number.isNaN(v))) { toast('Bitte nur Zahlen eingeben, z. B. -0,35'); return; }
+        vals.forEach((v, i) => { el.points[i].h = v; });
+        await save(); redraw(); close();
+      };
+    });
+  }
+
+  function zoomTo(el) {
+    const lls = el.points.map(p => [p.lat, p.lon]);
+    if (!lls.length) return;
+    follow = false;
+    if (lls.length === 1) lmap.setView(lls[0], 21);
+    else lmap.fitBounds(L.latLngBounds(lls).pad(0.3), { maxZoom: 22 });
+  }
+
+  async function elementMenu(el) {
+    if (measuring) { toast('Erst die laufende Messung abschließen'); return; }
+    const items = [
+      { label: '🔍 Auf Karte zeigen', value: 'zoom' },
+      { label: el.visible ? '🙈 Ausblenden' : '👁 Einblenden', value: 'vis' },
+      { label: '✏️ Typ und Name ändern', value: 'edit' },
+    ];
+    if (el.kind !== 'punkt' && el.points.length) items.push({ label: '📏 Höhen der Punkte', value: 'heights' });
+    if (el.kind === 'punkt' && el.points.length) items.push({ label: el.typ === 'baum' ? '📏 Kronendurchmesser' : '📏 Höhe', value: el.typ === 'baum' ? 'diam' : 'pointh' });
+    if (el.kind !== 'punkt') items.push({ label: '➕ Weitere Punkte messen', value: 'cont' });
+    items.push({ label: '🗑 Löschen', value: 'del', danger: true });
+    const a = await menu(`${el.name} · ${elementMeasure(el)}`, items);
+    if (a === 'zoom') zoomTo(el);
+    else if (a === 'vis') { el.visible = !el.visible; await save(); redraw(); }
+    else if (a === 'edit') {
+      const res = await newElementDialog(el.kind, el);
+      if (res) { el.typ = res.typ; el.art = res.art; el.name = res.name; await save(); redraw(); }
+    } else if (a === 'heights') heightsDialog(el);
+    else if (a === 'pointh') pointDialog(el, 0);
+    else if (a === 'diam') {
+      const v = await prompt('Kronendurchmesser', { value: el.durchmesser ? String(el.durchmesser).replace('.', ',') : '', label: 'Durchmesser in Metern', ok: 'Speichern' });
+      const num = parseNum(v);
+      if (v !== undefined) { el.durchmesser = Number.isFinite(num) && num > 0 ? num : undefined; await save(); redraw(); }
+    } else if (a === 'cont') continueMeasure(el);
+    else if (a === 'del') {
+      if (await confirmDialog('Löschen?', `„${el.name}“ wird aus dem Projekt gelöscht.`, { ok: 'Löschen', danger: true })) {
+        project.elemente = project.elemente.filter(e => e !== el); await save(); redraw(); renderPanel();
+      }
+    }
+  }
+
+  function openElementList() {
+    if (!project) return;
+    openModal((m, close) => {
+      const draw = () => {
+        const els = project.elemente;
+        m.innerHTML = `<h2>Elemente im Projekt</h2>` + (els.length ? `
+          <div class="btnrow" style="margin-bottom:8px"><button class="btn secondary" data-a="all">Alle einblenden</button><button class="btn secondary" data-a="none">Alle ausblenden</button></div>
+          ${els.map((el, i) => `<div class="el-row" data-i="${i}">
+            <button class="eye ${el.visible ? 'on' : ''}" data-v="${i}" aria-label="Ein-/Ausblenden">${el.visible ? '👁' : '—'}</button>
+            <span class="swatch" style="background:${typeInfo(el).color}"></span>
+            <div class="main"><div class="title">${esc(el.name)}${el.offen ? ' <span class="badge">offen</span>' : ''}</div>
+            <div class="sub">${esc(typeInfo(el).label)} · ${esc(elementMeasure(el))}</div></div></div>`).join('')}`
+          : '<p>Noch nichts gemessen. Tippe unten auf „Fläche“, „Linie“ oder „Punkt“.</p>')
+          + `<div class="row"><button class="btn" data-a="close">Schließen</button></div>`;
+        m.querySelector('[data-a=close]').onclick = () => close();
+        m.querySelector('[data-a=all]')?.addEventListener('click', async () => { els.forEach(e => e.visible = true); await save(); redraw(); draw(); });
+        m.querySelector('[data-a=none]')?.addEventListener('click', async () => { els.forEach(e => e.visible = false); await save(); redraw(); draw(); });
+        m.querySelectorAll('[data-v]').forEach(b => b.onclick = async (e) => {
+          e.stopPropagation(); const el = els[+b.dataset.v]; el.visible = !el.visible; await save(); redraw(); draw();
+        });
+        m.querySelectorAll('.el-row').forEach(r => r.onclick = () => { const el = els[+r.dataset.i]; close(); elementMenu(el); });
+      };
+      draw();
+    });
+  }
+
+  // ---------- Start ----------
+  loadProject(id).then(p => {
+    project = p;
+    project.elemente = project.elemente || [];
+    root.querySelector('.topbar h1').textContent = p.name;
+    map.hasContent = project.elemente.some(e => e.points.length);
+    redraw();
+    if (map.hasContent) {
+      const lls = []; project.elemente.forEach(el => el.visible && el.points.forEach(pt => lls.push([pt.lat, pt.lon])));
+      if (lls.length) { lmap.fitBounds(L.latLngBounds(lls).pad(0.2), { maxZoom: 21 }); follow = false; }
+    }
+    renderPanel();
+  }).catch(e => { toast('Projekt nicht gefunden'); console.error(e); nav.back(); });
+
   const unsub = onFix(fix => {
-    dot.className = 'gps-dot ' + accClass(fix.acc);
-    accEl.textContent = `± ${fix.acc < 10 ? fix.acc.toFixed(1) : Math.round(fix.acc)} m`;
-    subEl.textContent = fix.acc <= 3 ? 'Gute Genauigkeit' : fix.acc <= 8 ? 'Mittlere Genauigkeit, kurz warten hilft oft' : 'Ungenau, freie Sicht zum Himmel suchen';
     map.setMe(fix, follow);
+    updateLive();
   });
-  function accClass(a) { return accuracyClass(a); }
 
+  renderPanel();
   startGps().then(ok => {
-    if (!ok) { accEl.textContent = 'Kein GPS-Zugriff'; subEl.textContent = 'Bitte in den Android-Einstellungen den Standort für „Aufmaß“ erlauben (genauer Standort).'; }
+    if (!ok) panel.querySelector('.gps-acc').textContent = 'Kein GPS-Zugriff. Bitte in den Android-Einstellungen den genauen Standort für „Aufmaß“ erlauben.';
   });
   if (isNative) AppTools.keepScreenOn({ on: true });
 
