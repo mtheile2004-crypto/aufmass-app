@@ -35,6 +35,13 @@ const KAPITEL = [
     <li><b>PNG</b>: der Plan als Bild.</li></ul>
     <p><b>Bezugspunkte</b>: Wähle zwei gut erkennbare gemessene Punkte, z. B. zwei Hausecken. Im Gartenplaner klickst du dieselben zwei Punkte im Luftbild an, und das Aufmaß liegt passgenau.</p>
     <p><b>Senden …</b> öffnet das Android-Teilen-Menü (Mail, WhatsApp, Drive …). <b>Auf Handy speichern</b> legt die Datei unter Dokumente/Aufmass ab.</p>`],
+  ['Externer GNSS-/RTK-Empfänger', `
+    <p>Für Zentimeter-Genauigkeit kannst du einen externen Empfänger anschließen: Startseite › ☰ › <b>Externer GNSS-/RTK-Empfänger</b>.</p>
+    <ol><li>Bluetooth: Empfänger zuerst in den Android-Bluetooth-Einstellungen koppeln. USB: Empfänger per USB-C-Kabel (OTG) anstecken.</li>
+    <li>Verbindungsart und Gerät wählen, bei USB die Baudrate des Empfängers (meist 115200).</li>
+    <li>Für RTK die NTRIP-Zugangsdaten eintragen, z. B. SAPOS HEPS (in NRW kostenlos, Registrierung unter registrierung.saposnrw.de).</li>
+    <li><b>Speichern und verbinden</b>. Unten im Projekt steht dann z. B. „RTK fix · 18 Sat. · Empfänger“.</li></ol>
+    <p>Der Empfänger muss NMEA ausgeben (GGA, für die Genauigkeitsanzeige auch GST). Hat er keinen Fix, misst die App automatisch mit dem Handy-GPS weiter. Die vom Empfänger gemessene Höhe (NN) kannst du beim Punkt mit einem Tippen als Höhe übernehmen.</p>`],
   ['Updates', `
     <p>Gibt es eine neue Version, erscheint beim Start oben <b>Jetzt aktualisieren</b>. Antippen, kurz warten, im Android-Fenster <b>Aktualisieren</b> tippen. Deine Projekte bleiben erhalten. Von Hand suchen: Startseite › ☰ › Nach Updates suchen.</p>`],
 ];

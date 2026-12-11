@@ -4,12 +4,14 @@ import { showHome } from './screens/home.js';
 import { showProject } from './screens/project.js';
 import { showInfo } from './screens/info.js';
 import { showManual } from './screens/manual.js';
+import { showReceiver } from './screens/receiver.js';
+import { autoConnect } from './receiver.js';
 
 // Sehr einfacher Navigationsstapel: jeder Eintrag ist {screen, args}
 const stack = [];
 let cleanup = null;
 
-const screens = { home: showHome, project: showProject, info: showInfo, manual: showManual };
+const screens = { home: showHome, project: showProject, info: showInfo, manual: showManual, receiver: showReceiver };
 
 function render() {
   const top = stack[stack.length - 1];
@@ -36,3 +38,4 @@ if (isNative) {
 }
 
 nav.go('home');
+autoConnect();

@@ -22,12 +22,14 @@ export function showInfo(root, _args, nav) {
           <option value="0">aus (sofort)</option><option value="3">3 Sekunden</option><option value="5">5 Sekunden</option><option value="10">10 Sekunden</option><option value="20">20 Sekunden</option>
         </select></label>
     </div>
-    <p style="color:var(--muted);font-size:14px;margin:0 4px">Längeres Mitteln macht Punkte etwas genauer. Dabei das Handy ruhig auf dem Punkt halten.</p>
+    <button class="btn secondary block" data-a="receiver" style="margin-top:10px">📡 Externer GNSS-/RTK-Empfänger</button>
+    <p style="color:var(--muted);font-size:14px;margin:8px 4px 0">Längeres Mitteln macht Punkte etwas genauer. Dabei das Handy ruhig auf dem Punkt halten.</p>
     <div class="section-title">Anleitung</div>
     <button class="btn block" data-a="manual">📖 Anleitung öffnen</button>
     <div class="section-title">Download-Seite</div>
     <div class="info-list" style="padding:14px;word-break:break-all">${esc(DOWNLOAD_PAGE)}</div>`;
 
+  content.querySelector('[data-a=receiver]').onclick = () => nav.go('receiver');
   content.querySelector('[data-a=manual]').onclick = () => nav.go('manual');
   const mittel = content.querySelector('[data-f=mittel]');
   mittel.value = String(settings.get('mittelung', 3));

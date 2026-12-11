@@ -115,3 +115,4 @@ input, select { font: inherit; }
 .manual p { margin: 6px 0 10px; }
 .check-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #eee; font-size: 17px; }
 .check-row input { width: 24px; height: 24px; accent-color: var(--green); }
+.gps-dot.rtk { box-shadow: 0 0 0 3px #a5d6a7; }

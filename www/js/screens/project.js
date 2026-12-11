@@ -1,6 +1,6 @@
 import { loadProject, saveProject, newId, settings } from '../store.js';
 import { h, esc, toast, openModal, confirmDialog, menu, prompt } from '../ui.js';
-import { startGps, onFix, lastFix, accuracyClass } from '../gps.js';
+import { startGps, onFix, lastFix, accuracyClass, QUALITY, externalStatus } from '../gps.js';
 import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
@@ -113,9 +113,14 @@ export function showProject(root, { id }, nav) {
   // ---------- Unteres Bedienfeld ----------
   function gpsHtml() {
     const fix = lastFix();
-    return `<div class="gpsline"><div class="gps-dot ${fix ? accuracyClass(fix.acc) : ''}"></div>
-      <div class="gps-text"><span class="gps-acc">${fix ? '± ' + (fix.acc < 10 ? fix.acc.toFixed(1) : Math.round(fix.acc)) + ' m' : 'GPS wird gesucht …'}</span>
-      <span class="gps-sub">${fix ? (fix.acc <= 3 ? 'gute Genauigkeit' : fix.acc <= 8 ? 'mittlere Genauigkeit' : 'ungenau, freie Sicht suchen') : ''}</span></div></div>`;
+    const ext = externalStatus();
+    const fmtAcc = a => a < 0.1 ? (a * 100).toFixed(0) + ' cm' : a < 10 ? a.toFixed(a < 1 ? 2 : 1) + ' m' : Math.round(a) + ' m';
+    let sub = '';
+    if (fix && fix.src === 'extern') sub = `${QUALITY[fix.quality] || ''} · ${fix.sats} Sat. · Empfänger`;
+    else if (fix) sub = (fix.acc <= 3 ? 'gute Genauigkeit' : fix.acc <= 8 ? 'mittlere Genauigkeit' : 'ungenau, freie Sicht suchen') + (ext.connected ? ' · Handy (Empfänger ohne Fix)' : '');
+    return `<div class="gpsline"><div class="gps-dot ${fix ? accuracyClass(fix.acc) : ''} ${fix && fix.quality === 4 ? 'rtk' : ''}"></div>
+      <div class="gps-text"><span class="gps-acc">${fix ? '± ' + fmtAcc(fix.acc) : 'GPS wird gesucht …'}</span>
+      <span class="gps-sub">${sub}</span></div></div>`;
   }
 
   function toStartText() {
@@ -208,7 +213,9 @@ export function showProject(root, { id }, nav) {
       const secs = settings.get('mittelung', 3);
       const fixes = secs > 0 ? await collectFixes(secs) : [lastFix()];
       const avg = averageFixes(fixes);
-      pt = { lat: avg.lat, lon: avg.lon, acc: Math.round(avg.acc * 100) / 100, n: fixes.length, h: null, t: new Date().toISOString() };
+      pt = { lat: avg.lat, lon: avg.lon, acc: Math.round(avg.acc * 1000) / 1000, n: fixes.length, h: null, t: new Date().toISOString() };
+      const lastF = fixes[fixes.length - 1];
+      if (lastF.src === 'extern') { pt.src = 'extern'; pt.q = lastF.quality; if (lastF.alt != null) pt.alt = lastF.alt; }
     } catch (e) {
       toast(e.message); averaging = false; renderPanel(); return;
     }
@@ -221,7 +228,7 @@ export function showProject(root, { id }, nav) {
       await finishPointElement(el);
       return;
     }
-    toast(`Punkt ${el.points.length} gemessen (± ${pt.acc.toFixed(1)} m)`);
+    toast(`Punkt ${el.points.length} gemessen (± ${pt.acc < 0.1 ? (pt.acc * 100).toFixed(0) + ' cm' : pt.acc.toFixed(2) + ' m'}${pt.q ? ', ' + QUALITY[pt.q] : ''})`);
     await save();
     redraw(); renderPanel();
   }
@@ -331,10 +338,12 @@ export function showProject(root, { id }, nav) {
     const p = el.points[i];
     return openModal((m, close) => {
       m.innerHTML = `<h2>${esc(el.name)}: Punkt ${i + 1}</h2>
-        <p style="color:var(--muted)">Genauigkeit bei der Messung: ± ${p.acc.toFixed(1)} m${p.n ? ` (${p.n} Messungen gemittelt)` : ''}</p>
+        <p style="color:var(--muted)">Genauigkeit bei der Messung: ± ${p.acc < 0.1 ? (p.acc * 100).toFixed(0) + ' cm' : p.acc.toFixed(2) + ' m'}${p.q ? ` (${QUALITY[p.q]})` : ''}${p.n ? `, ${p.n} Messungen gemittelt` : ''}</p>
         <label class="field"><span>Höhe in Metern (leer = keine)</span><input data-f="h" inputmode="decimal" value="${p.h != null ? String(p.h).replace('.', ',') : ''}" placeholder="z. B. 0,00"></label>
+        ${p.alt != null ? `<button class="btn secondary block" data-a="alt">Höhe vom Empfänger übernehmen (${fmtNum(Math.round(p.alt * 1000) / 1000)} m)</button>` : ''}
         <div class="row"><button class="btn danger" data-a="del">Punkt löschen</button><button class="btn" data-a="ok">Speichern</button></div>`;
       const inp = m.querySelector('[data-f=h]');
+      m.querySelector('[data-a=alt]')?.addEventListener('click', () => { inp.value = String(Math.round(p.alt * 1000) / 1000).replace('.', ','); });
       m.querySelector('[data-a=ok]').onclick = async () => {
         const v = parseNum(inp.value);
         if (Number.isNaN(v)) { toast('Bitte eine Zahl eingeben, z. B. -0,35'); return; }
