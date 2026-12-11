@@ -1,4 +1,5 @@
 node_modules/
 *.keystore
 *.jks
+!android/signing/aufmass.p12
 .DS_Store

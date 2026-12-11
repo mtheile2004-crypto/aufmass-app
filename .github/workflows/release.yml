@@ -39,19 +39,8 @@ jobs:
       - name: Web-Dateien in Android-Projekt kopieren
         run: npx cap sync android
 
-      - name: Signaturschlüssel bereitstellen
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
       - name: APK bauen
         working-directory: android
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: aufmass
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
@@ -61,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          MSG=$(git log -1 --pretty=%B)
+          MSG=$(git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):')
           gh release create "v${VERSION_CODE}" aufmass.apk \
             --title "Version ${VERSION_NAME}" \
             --notes "$MSG" \
