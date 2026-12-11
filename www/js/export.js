@@ -1,6 +1,7 @@
 // Export: JSON (Format "gartenplaner-aufmass" v1), PNG und PDF. Exportiert werden nur sichtbare Elemente.
 import { enu, area, length, fmtM, fmtM2 } from './geo.js';
 import { typeInfo } from './types.js';
+import { subtractInfo } from './abzug.js';
 import { isNative, Filesystem, Share } from './native.js';
 
 const r2 = v => Math.round(v * 100) / 100;
@@ -150,7 +151,8 @@ export function drawPlan(project, refKeys, widthPx, heightPx, { title = true } =
     if (el.kind === 'flaeche') { cx = xy.reduce((a, p) => a + p.x, 0) / xy.length; cy = xy.reduce((a, p) => a + p.y, 0) / xy.length; }
     else { const m = xy[Math.floor((xy.length - 1) / 2)], n = xy[Math.floor(xy.length / 2)]; cx = (m.x + n.x) / 2; cy = (m.y + n.y) / 2; }
     const [lx, ly] = P({ x: cx, y: cy });
-    const sub = el.kind === 'flaeche' ? fmtM2(area(xy)) : fmtM(length(xy));
+    const ab = el.kind === 'flaeche' ? subtractInfo(project, el) : null;
+    const sub = el.kind === 'flaeche' ? (ab ? 'netto ' + fmtM2(ab.netto) : fmtM2(area(xy))) : fmtM(length(xy));
     labels.push({ x: lx, y: ly, t: el.name, align: 'center' });
     labels.push({ x: lx, y: ly + 20 * u, t: sub, align: 'center', small: true });
   }
@@ -212,9 +214,11 @@ export function buildPdf(project, refKeys) {
   line(['Name', 'Typ', 'Größe', 'Punkte'], true);
   for (const el of loc.els) {
     const xy = el.points.map(loc.xy);
-    const size = el.kind === 'flaeche' ? fmtM2(area(xy)) : el.kind === 'linie' ? fmtM(length(xy)) :
+    const ab = el.kind === 'flaeche' ? subtractInfo(project, el) : null;
+    const size = el.kind === 'flaeche' ? (ab ? `${fmtM2(ab.netto)} netto` : fmtM2(area(xy))) : el.kind === 'linie' ? fmtM(length(xy)) :
       el.typ === 'hoehe' && el.points[0].h != null ? 'h = ' + fmtH(el.points[0].h) : el.typ === 'baum' && el.durchmesser ? 'Ø ' + fmtM(el.durchmesser) : '';
     line([el.name.slice(0, 32), typeInfo(el).label.slice(0, 22), size, el.points.length]);
+    if (ab) { doc.setTextColor(100); line([`   brutto ${fmtM2(ab.brutto)}, abzgl. ${fmtM2(ab.abzug)} (${ab.names.join(', ')})`.slice(0, 95), '', '', '']); doc.setTextColor(0); }
   }
   y += 6;
   line(['Punkte', 'x', 'y', 'Höhe'], true);

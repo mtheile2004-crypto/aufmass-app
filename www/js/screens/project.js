@@ -5,12 +5,13 @@ import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
 import { toLocal, area, length, dist, fmtM, fmtM2, averageFixes } from '../geo.js';
+import { subtractInfo, subtractableFor, dropReferences } from '../abzug.js';
 import { visibleElements, referenceCandidates, buildJson, drawPlan, buildPdf, saveFile, safeName } from '../export.js';
 
 const L = window.L;
 
 // Kennzahl eines Elements als Text (Fläche, Länge, Höhe …)
-export function elementMeasure(el) {
+export function elementMeasure(el, project) {
   const pts = el.points || [];
   if (el.kind === 'punkt') {
     const p = pts[0];
@@ -21,7 +22,12 @@ export function elementMeasure(el) {
   }
   if (!pts.length) return 'noch keine Punkte';
   const xy = toLocal(pts);
-  if (el.kind === 'flaeche') return pts.length >= 3 ? `${fmtM2(area(xy))} · Umfang ${fmtM(length(xy, true))}` : `${pts.length} Punkte`;
+  if (el.kind === 'flaeche') {
+    if (pts.length < 3) return `${pts.length} Punkte`;
+    const sub = project && subtractInfo(project, el);
+    if (sub) return `netto ${fmtM2(sub.netto)} (brutto ${fmtM2(sub.brutto)}, abzgl. ${fmtM2(sub.abzug)})`;
+    return `${fmtM2(area(xy))} · Umfang ${fmtM(length(xy, true))}`;
+  }
   return `${fmtM(length(xy))} · ${pts.length} Punkte`;
 }
 
@@ -80,7 +86,8 @@ export function showProject(root, { id }, nav) {
       }
       if (lls.length >= 2) {
         const style = { color: active ? '#ffeb3b' : color, weight: active ? 4 : 3, fillColor: color, fillOpacity: 0.3 };
-        const shape = (el.kind === 'flaeche' && (lls.length >= 3) && !active) ? L.polygon(lls, style) : L.polyline(lls, style);
+        const sub = el.kind === 'flaeche' && !active ? subtractInfo(project, el) : null;
+        const shape = (el.kind === 'flaeche' && (lls.length >= 3) && !active) ? L.polygon(sub ? [lls, ...sub.holes] : lls, style) : L.polyline(lls, style);
         if (el.kind === 'flaeche' && active && lls.length >= 3) L.polyline([lls[lls.length - 1], lls[0]], { color: '#ffeb3b', weight: 2, dashArray: '6 6', interactive: false }).addTo(drawLayer);
         shape.addTo(drawLayer);
         if (!active) {
@@ -248,7 +255,7 @@ export function showProject(root, { id }, nav) {
     delete el.offen;
     measuring = null;
     await save();
-    toast(`„${el.name}“ gespeichert: ${elementMeasure(el)}`, 4000);
+    toast(`„${el.name}“ gespeichert: ${elementMeasure(el, project)}`, 4000);
     redraw(); renderPanel();
   }
 
@@ -376,9 +383,10 @@ export function showProject(root, { id }, nav) {
     ];
     if (el.kind !== 'punkt' && el.points.length) items.push({ label: '📏 Höhen der Punkte', value: 'heights' });
     if (el.kind === 'punkt' && el.points.length) items.push({ label: el.typ === 'baum' ? '📏 Kronendurchmesser' : '📏 Höhe', value: el.typ === 'baum' ? 'diam' : 'pointh' });
+    if (el.kind === 'flaeche' && el.points.length >= 3 && subtractableFor(project, el).length) items.push({ label: '➖ Flächen abziehen', value: 'abzug' });
     if (el.kind !== 'punkt') items.push({ label: '➕ Weitere Punkte messen', value: 'cont' });
     items.push({ label: '🗑 Löschen', value: 'del', danger: true });
-    const a = await menu(`${el.name} · ${elementMeasure(el)}`, items);
+    const a = await menu(`${el.name} · ${elementMeasure(el, project)}`, items);
     if (a === 'zoom') zoomTo(el);
     else if (a === 'vis') { el.visible = !el.visible; await save(); redraw(); }
     else if (a === 'edit') {
@@ -390,12 +398,41 @@ export function showProject(root, { id }, nav) {
       const v = await prompt('Kronendurchmesser', { value: el.durchmesser ? String(el.durchmesser).replace('.', ',') : '', label: 'Durchmesser in Metern', ok: 'Speichern' });
       const num = parseNum(v);
       if (v !== undefined) { el.durchmesser = Number.isFinite(num) && num > 0 ? num : undefined; await save(); redraw(); }
-    } else if (a === 'cont') continueMeasure(el);
+    } else if (a === 'abzug') abzugDialog(el);
+    else if (a === 'cont') continueMeasure(el);
     else if (a === 'del') {
       if (await confirmDialog('Löschen?', `„${el.name}“ wird aus dem Projekt gelöscht.`, { ok: 'Löschen', danger: true })) {
-        project.elemente = project.elemente.filter(e => e !== el); await save(); redraw(); renderPanel();
+        project.elemente = project.elemente.filter(e => e !== el); dropReferences(project, el.id); await save(); redraw(); renderPanel();
       }
     }
+  }
+
+  function abzugDialog(el) {
+    const cands = subtractableFor(project, el);
+    const cur = new Set(el.abzug || []);
+    return openModal((m, close) => {
+      m.innerHTML = `<h2>Von „${esc(el.name)}“ abziehen</h2>
+        <p style="color:var(--muted)">Wähle die Flächen, die aus dieser Gesamtfläche herausgerechnet werden. Abgezogen wird nur der Teil, der wirklich innerhalb liegt. Beide Flächen bleiben mit allen Punkten erhalten und werden auch so exportiert.</p>
+        ${cands.map(c => `<label class="check-row"><input type="checkbox" value="${c.id}" ${cur.has(c.id) ? 'checked' : ''}>
+          <span class="swatch" style="background:${typeInfo(c).color}"></span><span>${esc(c.name)} <small style="color:var(--muted)">${esc(fmtM2(area(toLocal(c.points))))}</small></span></label>`).join('')}
+        <p class="result" style="font-weight:600;margin-top:12px"></p>
+        <div class="row"><button class="btn secondary" data-a="no">Abbrechen</button><button class="btn" data-a="ok">Übernehmen</button></div>`;
+      const boxes = [...m.querySelectorAll('input[type=checkbox]')];
+      const res = m.querySelector('.result');
+      const upd = () => {
+        const tmp = { ...el, abzug: boxes.filter(b => b.checked).map(b => b.value) };
+        const info = subtractInfo(project, tmp);
+        res.textContent = info ? `Netto: ${fmtM2(info.netto)} (brutto ${fmtM2(info.brutto)} minus ${fmtM2(info.abzug)})` : `Fläche: ${fmtM2(area(toLocal(el.points)))}`;
+      };
+      boxes.forEach(b => b.onchange = upd); upd();
+      m.querySelector('[data-a=no]').onclick = () => close();
+      m.querySelector('[data-a=ok]').onclick = async () => {
+        el.abzug = boxes.filter(b => b.checked).map(b => b.value);
+        if (!el.abzug.length) delete el.abzug;
+        await save(); redraw(); close();
+        toast(`„${el.name}“: ${elementMeasure(el, project)}`, 5000);
+      };
+    });
   }
 
   function openElementList() {
@@ -409,7 +446,7 @@ export function showProject(root, { id }, nav) {
             <button class="eye ${el.visible ? 'on' : ''}" data-v="${i}" aria-label="Ein-/Ausblenden">${el.visible ? '👁' : '—'}</button>
             <span class="swatch" style="background:${typeInfo(el).color}"></span>
             <div class="main"><div class="title">${esc(el.name)}${el.offen ? ' <span class="badge">offen</span>' : ''}</div>
-            <div class="sub">${esc(typeInfo(el).label)} · ${esc(elementMeasure(el))}</div></div></div>`).join('')}`
+            <div class="sub">${esc(typeInfo(el).label)} · ${esc(elementMeasure(el, project))}</div></div></div>`).join('')}`
           : '<p>Noch nichts gemessen. Tippe unten auf „Fläche“, „Linie“ oder „Punkt“.</p>')
           + `<div class="row"><button class="btn" data-a="close">Schließen</button></div>`;
         m.querySelector('[data-a=close]').onclick = () => close();

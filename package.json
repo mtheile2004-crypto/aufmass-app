@@ -21,6 +21,7 @@
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/share": "^9.0.2",
     "jspdf": "^4.2.1",
-    "leaflet": "^1.9.4"
+    "leaflet": "^1.9.4",
+    "polygon-clipping": "^0.15.7"
   }
 }

@@ -113,3 +113,5 @@ input, select { font: inherit; }
 .manual ol, .manual ul { padding-left: 20px; margin: 6px 0; }
 .manual li { margin-bottom: 6px; }
 .manual p { margin: 6px 0 10px; }
+.check-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #eee; font-size: 17px; }
+.check-row input { width: 24px; height: 24px; accent-color: var(--green); }
