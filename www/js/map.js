@@ -1,10 +1,25 @@
 // Kartenanzeige (Leaflet) mit Luftbild oder Straßenkarte.
 import { settings } from './store.js';
 
+// Amtliche Luftbilder (DOP, 20 cm) von NRW und Niedersachsen liegen über dem weltweiten Esri-Luftbild.
+// Außerhalb der Länder sind sie durchsichtig, dort sieht man Esri.
+const AMTLICH = [
+  { url: 'https://opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms', layers: 'ni_dop20', attribution: 'LGLN Niedersachsen' },
+  { url: 'https://www.wms.nrw.de/geobasis/wms_nw_dop', layers: 'nw_dop_rgb', attribution: 'Geobasis NRW' },
+];
+const ESRI = { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', opts: { maxNativeZoom: 19, attribution: 'Esri, Maxar' } };
+const OSM = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opts: { maxNativeZoom: 19, attribution: '© OpenStreetMap' } };
+
 const LAYERS = {
-  luftbild: { name: 'Luftbild', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', opts: { maxNativeZoom: 19, attribution: 'Esri, Maxar' } },
-  karte: { name: 'Straßenkarte', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opts: { maxNativeZoom: 19, attribution: '© OpenStreetMap' } },
+  luftbild: { name: 'Luftbild (amtlich NRW/NI, sonst weltweit)', build(L) {
+    const g = L.layerGroup([L.tileLayer(ESRI.url, { ...ESRI.opts, maxZoom: 23 })]);
+    for (const a of AMTLICH) g.addLayer(L.tileLayer.wms(a.url, { layers: a.layers, format: 'image/png', transparent: true, version: '1.3.0', maxZoom: 23, minZoom: 12, attribution: a.attribution }));
+    return g;
+  } },
+  esri: { name: 'Luftbild weltweit (Esri)', build(L) { return L.tileLayer(ESRI.url, { ...ESRI.opts, maxZoom: 23 }); } },
+  karte: { name: 'Straßenkarte', build(L) { return L.tileLayer(OSM.url, { ...OSM.opts, maxZoom: 23 }); } },
 };
+const ORDER = ['luftbild', 'esri', 'karte'];
 
 export function createMap(el) {
   const L = window.L;
@@ -16,7 +31,7 @@ export function createMap(el) {
   function setLayer(k) {
     if (tile) map.removeLayer(tile);
     const def = LAYERS[k];
-    tile = L.tileLayer(def.url, { ...def.opts, maxZoom: 23 }).addTo(map);
+    tile = def.build(L).addTo(map);
     layerKey = k;
     settings.set('kartentyp', k);
     return def.name;
@@ -29,7 +44,7 @@ export function createMap(el) {
 
   return {
     leaflet: map,
-    toggleLayer() { return setLayer(layerKey === 'luftbild' ? 'karte' : 'luftbild'); },
+    toggleLayer() { return setLayer(ORDER[(ORDER.indexOf(layerKey) + 1) % ORDER.length]); },
     setMe(fix, follow) {
       lastFix = fix;
       const ll = [fix.lat, fix.lon];

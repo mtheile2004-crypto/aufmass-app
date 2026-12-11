@@ -20,6 +20,7 @@
     "@capacitor/geolocation": "^9.0.0",
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/share": "^9.0.2",
+    "jspdf": "^4.2.1",
     "leaflet": "^1.9.4"
   }
 }
