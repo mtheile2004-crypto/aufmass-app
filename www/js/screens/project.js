@@ -4,7 +4,7 @@ import { startGps, onFix, lastFix, accuracyClass, QUALITY, externalStatus } from
 import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
-import { toLocal, area, length, dist, fmtM, fmtM2, averageFixes } from '../geo.js';
+import { toLocal, area, length, dist, fmtM, fmtM2, robustAverage } from '../geo.js';
 import { subtractInfo, subtractableFor, dropReferences } from '../abzug.js';
 import { visibleElements, referenceCandidates, buildJson, drawPlan, buildPdf, saveFile, safeName } from '../export.js';
 
@@ -95,6 +95,13 @@ export function showProject(root, { id }, nav) {
           shape.on('click', () => elementMenu(el));
         }
       }
+      if (el === editing) {
+        el.points.forEach((p, i) => {
+          const mk = L.marker([p.lat, p.lon], { draggable: true, icon: L.divIcon({ className: '', html: '<div class="drag-handle"></div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(drawLayer);
+          mk.on('dragend', () => { const ll = mk.getLatLng(); p.lat = ll.lat; p.lon = ll.lng; p.src = 'luftbild'; p.acc = 0.5; save(); redraw(); renderPanel(); });
+        });
+        continue;
+      }
       el.points.forEach((p, i) => {
         const v = L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 2, fillColor: active ? '#ffeb3b' : color, fillOpacity: 1 }).addTo(drawLayer);
         if (p.h != null) v.bindTooltip(`${fmtNum(p.h)}`, { permanent: true, direction: 'top', offset: [0, -6], className: 'lbl-h' });
@@ -117,7 +124,7 @@ export function showProject(root, { id }, nav) {
     const fmtAcc = a => a < 0.1 ? (a * 100).toFixed(0) + ' cm' : a < 10 ? a.toFixed(a < 1 ? 2 : 1) + ' m' : Math.round(a) + ' m';
     let sub = '';
     if (fix && fix.src === 'extern') sub = `${QUALITY[fix.quality] || ''} · ${fix.sats} Sat. · Empfänger`;
-    else if (fix) sub = (fix.acc <= 3 ? 'gute Genauigkeit' : fix.acc <= 8 ? 'mittlere Genauigkeit' : 'ungenau, freie Sicht suchen') + (ext.connected ? ' · Handy (Empfänger ohne Fix)' : '');
+    else if (fix) sub = (fix.used != null ? `${fix.used} Sat.${fix.l5 ? ` · ${fix.l5} mit L5` : ''} · ` : '') + (fix.acc <= 3 ? 'gut' : fix.acc <= 8 ? 'mittel' : 'ungenau') + (ext.connected ? ' · Handy (Empfänger ohne Fix)' : '');
     return `<div class="gpsline"><div class="gps-dot ${fix ? accuracyClass(fix.acc) : ''} ${fix && fix.quality === 4 ? 'rtk' : ''}"></div>
       <div class="gps-text"><span class="gps-acc">${fix ? '± ' + fmtAcc(fix.acc) : 'GPS wird gesucht …'}</span>
       <span class="gps-sub">${sub}</span></div></div>`;
@@ -140,6 +147,22 @@ export function showProject(root, { id }, nav) {
 
   function renderPanel() {
     const gps = gpsHtml();
+    if (editing) {
+      panel.innerHTML = gps + `<div class="measure-head"><b>${esc(editing.name)}</b> <span>Punkte verschieben · ${esc(elementMeasure(editing, project))}</span></div>
+        <button class="btn huge" data-a="done">✓ Fertig</button>
+        <div class="hint">Punkt festhalten und ziehen. Am besten im amtlichen Luftbild (🗺) weit hineinzoomen.</div>`;
+      panel.querySelector('[data-a=done]').onclick = endEdit;
+      return;
+    }
+    if (measuring && crosshair) {
+      panel.innerHTML = gps + `<div class="measure-head"><b>${esc(measuring.name)}</b> <span>Punkt am Luftbild setzen</span></div>
+        <button class="btn huge" data-a="set">✛ Punkt hier setzen</button>
+        <div class="btnrow"><button class="btn secondary" data-a="crossoff">Zurück zum GPS-Messen</button></div>
+        <div class="hint">Karte so verschieben, dass das Fadenkreuz genau auf der Ecke im Luftbild liegt.</div>`;
+      panel.querySelector('[data-a=set]').onclick = setCrosshairPoint;
+      panel.querySelector("[data-a=crossoff]").onclick = endCrosshair;
+      return;
+    }
     if (!measuring) {
       panel.innerHTML = gps + `<div class="btnrow">
         <button class="btn big" data-k="flaeche">▱ Fläche</button>
@@ -158,16 +181,17 @@ export function showProject(root, { id }, nav) {
     }
     const toStart = el.kind === 'flaeche' ? `<div class="tostart">${toStartText()}</div>` : '';
     const canFinish = el.kind === 'flaeche' ? n >= 3 : el.kind === 'linie' ? n >= 2 : false;
-    const secs = settings.get('mittelung', 3);
     panel.innerHTML = gps + `<div class="measure-head"><b>${esc(el.name)}</b> <span>${esc(kindLabel(el.kind))} · ${info}</span></div>${toStart}
-      <button class="btn huge" data-a="shot" ${averaging ? 'disabled' : ''}>${averaging ? 'Messe …' : '📍 Punkt messen'}</button>
+      <div class="btnrow shotrow"><button class="btn huge" data-a="shot" ${averaging ? 'disabled' : ''}>📍 Punkt messen</button>
+        <button class="btn secondary" data-a="cross" title="Am Luftbild setzen">✛<small>Luftbild</small></button></div>
       <div class="btnrow">
         <button class="btn secondary" data-a="cancel">${el.kind === 'punkt' ? 'Abbrechen' : '✕ Abbrechen'}</button>
         ${el.kind !== 'punkt' ? `<button class="btn secondary" data-a="undo" ${n ? '' : 'disabled'}>↶ Zurück</button>
         <button class="btn" data-a="finish" ${canFinish ? '' : 'disabled'}>✓ Abschließen</button>` : ''}
       </div>
-      <div class="hint">${averaging ? `Bitte still halten, ${secs} Sekunden Mittelung …` : el.kind === 'flaeche' ? 'Ecke für Ecke ablaufen. Den Startpunkt nicht nochmal messen, die Fläche schließt sich beim Abschließen.' : el.kind === 'linie' ? 'Punkte entlang der Linie messen, dann abschließen.' : 'Auf den Punkt stellen und messen.'}</div>`;
+      <div class="hint">${el.kind === 'flaeche' ? 'Ecke für Ecke ablaufen. Den Startpunkt nicht nochmal messen, die Fläche schließt sich beim Abschließen.' : el.kind === 'linie' ? 'Punkte entlang der Linie messen, dann abschließen.' : 'Auf den Punkt stellen und messen.'}</div>`;
     panel.querySelector('[data-a=shot]').onclick = shoot;
+    panel.querySelector('[data-a=cross]').onclick = startCrosshair;
     panel.querySelector('[data-a=cancel]').onclick = cancelMeasure;
     panel.querySelector('[data-a=undo]')?.addEventListener('click', undoPoint);
     panel.querySelector('[data-a=finish]')?.addEventListener('click', finishMeasure);
@@ -184,54 +208,117 @@ export function showProject(root, { id }, nav) {
     redraw(); renderPanel();
   }
 
-  function collectFixes(seconds) {
-    return new Promise((resolve, reject) => {
+  // Live-Mittelung in einem Dialog: sammelt Positionen, filtert Ausreißer, zeigt Fortschritt.
+  // Ergebnis: {lat, lon, acc, spread, used, total, src, q, alt} oder null bei Abbruch.
+  function averageDialog() {
+    const secs = settings.get('mittelzeit', 20);
+    const maxAcc = settings.get('grenzwert', 0); // 0 = kein Grenzwert
+    return openModal((m, close) => {
       const fixes = [];
-      const startT = Date.now();
-      const unsub = onFix(f => { if (f.t >= startT - 1500 || Date.now() - f.t < 1500) fixes.push(f); });
-      setTimeout(() => {
-        unsub();
-        // Manche Geräte melden bei unveränderter Position keine neuen Werte: dann letzten Wert nehmen.
-        const lf = lastFix();
-        if (!fixes.length && lf && Date.now() - lf.t < 15000) fixes.push(lf);
-        if (!fixes.length) reject(new Error('Kein aktuelles GPS-Signal. Bitte kurz warten.'));
-        else resolve(fixes);
-      }, seconds * 1000);
-    });
+      let skipped = 0;
+      const t0 = Date.now();
+      m.innerHTML = `<h2>Punkt wird gemessen</h2>
+        <p style="color:var(--muted);margin-bottom:6px">Handy ruhig und flach über den Punkt halten, nicht bewegen.</p>
+        <div class="progress"><div></div></div>
+        <div class="avg-stats"><div><b data-v="time">0 s</b><span>von ${secs} s</span></div>
+          <div><b data-v="n">0</b><span>Messungen</span></div>
+          <div><b data-v="acc">–</b><span>Genauigkeit</span></div>
+          <div><b data-v="spread">–</b><span>Streuung</span></div></div>
+        <p data-v="msg" class="hint" style="min-height:1.4em"></p>
+        <div class="row"><button class="btn secondary" data-a="no">Abbrechen</button><button class="btn" data-a="ok" disabled>Jetzt übernehmen</button></div>`;
+      const $ = q => m.querySelector(q);
+      const fmt = v => v < 0.1 ? (v * 100).toFixed(0) + ' cm' : v.toFixed(1) + ' m';
+      const finish = () => {
+        cleanup();
+        if (!fixes.length) { toast('Keine brauchbaren Messungen. Bitte erneut versuchen.'); close(null); return; }
+        const r = robustAverage(fixes);
+        const lastF = fixes[fixes.length - 1];
+        close({ ...r, src: lastF.src, q: lastF.quality, alt: lastF.alt });
+      };
+      let first = true;
+      const unsub = onFix(f => {
+        // onFix liefert sofort den letzten Wert: nur nehmen, wenn er frisch ist
+        if (first) { first = false; if (Date.now() - f.t > 2000) return; }
+        if (maxAcc > 0 && f.acc > maxAcc) { skipped++; return; }
+        fixes.push(f);
+      });
+      const timer = setInterval(() => {
+        const el = (Date.now() - t0) / 1000;
+        $('.progress > div').style.width = Math.min(100, el / secs * 100) + '%';
+        $('[data-v=time]').textContent = Math.floor(el) + ' s';
+        $('[data-v=n]').textContent = fixes.length;
+        if (fixes.length) {
+          const r = robustAverage(fixes);
+          $('[data-v=acc]').textContent = '± ' + fmt(r.acc);
+          $('[data-v=spread]').textContent = fmt(r.spread);
+        }
+        $('[data-v=msg]').textContent = skipped && !fixes.length ? `Warte auf bessere Genauigkeit (Grenzwert ${maxAcc} m) …` : skipped ? `${skipped} ungenaue Messungen verworfen` : '';
+        $('[data-a=ok]').disabled = fixes.length < 3;
+        if (el >= secs && (fixes.length >= 3 || (el >= secs + 5 && fixes.length >= 1))) finish();
+        else if (el >= secs * 3 && !fixes.length) { cleanup(); toast('Kein ausreichend genaues Signal erhalten.', 5000); close(null); }
+      }, 500);
+      const cleanup = () => { clearInterval(timer); unsub(); };
+      $('[data-a=ok]').onclick = finish;
+      $('[data-a=no]').onclick = () => { cleanup(); close(null); };
+    }, { dismissable: false });
+  }
+
+  function addPoint(pt) {
+    if (navigator.vibrate) navigator.vibrate(80);
+    const el = measuring;
+    if (!el) return false;
+    el.points.push(pt);
+    return true;
   }
 
   async function shoot() {
     const fix = lastFix();
     if (!fix) { toast('Noch kein GPS-Signal. Bitte warten.'); return; }
-    if (fix.acc > 10) {
-      const ok = await confirmDialog('GPS ungenau', `Die Genauigkeit liegt gerade bei ± ${Math.round(fix.acc)} m. Trotzdem messen?`, { ok: 'Trotzdem messen' });
-      if (!ok) return;
-    }
-    averaging = true; renderPanel();
-    let pt;
-    try {
-      const secs = settings.get('mittelung', 3);
-      const fixes = secs > 0 ? await collectFixes(secs) : [lastFix()];
-      const avg = averageFixes(fixes);
-      pt = { lat: avg.lat, lon: avg.lon, acc: Math.round(avg.acc * 1000) / 1000, n: fixes.length, h: null, t: new Date().toISOString() };
-      const lastF = fixes[fixes.length - 1];
-      if (lastF.src === 'extern') { pt.src = 'extern'; pt.q = lastF.quality; if (lastF.alt != null) pt.alt = lastF.alt; }
-    } catch (e) {
-      toast(e.message); averaging = false; renderPanel(); return;
-    }
+    averaging = true;
+    const r = await averageDialog();
     averaging = false;
-    if (navigator.vibrate) navigator.vibrate(80);
+    if (!r) { renderPanel(); return; }
+    const pt = { lat: r.lat, lon: r.lon, acc: Math.round(r.acc * 1000) / 1000, spread: Math.round(r.spread * 100) / 100, n: r.used, h: null, t: new Date().toISOString() };
+    if (r.src === 'extern') { pt.src = 'extern'; pt.q = r.q; if (r.alt != null) pt.alt = r.alt; }
+    if (!addPoint(pt)) return;
     const el = measuring;
-    if (!el) return;
-    el.points.push(pt);
-    if (el.kind === 'punkt') {
-      await finishPointElement(el);
-      return;
-    }
-    toast(`Punkt ${el.points.length} gemessen (± ${pt.acc < 0.1 ? (pt.acc * 100).toFixed(0) + ' cm' : pt.acc.toFixed(2) + ' m'}${pt.q ? ', ' + QUALITY[pt.q] : ''})`);
+    if (el.kind === 'punkt') { await finishPointElement(el); return; }
+    toast(`Punkt ${el.points.length} gemessen (± ${pt.acc < 0.1 ? (pt.acc * 100).toFixed(0) + ' cm' : pt.acc.toFixed(1) + ' m'}${pt.q ? ', ' + QUALITY[pt.q] : ''})`);
     await save();
     redraw(); renderPanel();
   }
+
+  // Punkt am Luftbild setzen: Fadenkreuz in der Kartenmitte.
+  let crosshair = false;
+  function startCrosshair() {
+    crosshair = true;
+    follow = false;
+    const fix = lastFix();
+    if (fix) lmap.setView([fix.lat, fix.lon], Math.max(lmap.getZoom(), 20));
+    wrap.appendChild(h('<div class="crosshair"><div></div></div>'));
+    renderPanel();
+  }
+  function endCrosshair() {
+    crosshair = false;
+    wrap.querySelector('.crosshair')?.remove();
+    renderPanel();
+  }
+  async function setCrosshairPoint() {
+    const c = lmap.getCenter();
+    if (!addPoint({ lat: c.lat, lon: c.lng, acc: 0.5, src: 'luftbild', h: null, t: new Date().toISOString() })) return;
+    const el = measuring;
+    if (el.kind === 'punkt') { endCrosshair(); await finishPointElement(el); return; }
+    toast(`Punkt ${el.points.length} am Luftbild gesetzt`);
+    await save(); redraw(); renderPanel();
+  }
+
+  // Bearbeiten: Punkte eines Elements auf dem Luftbild verschieben.
+  let editing = null;
+  function startEdit(el) {
+    editing = el; el.visible = true; zoomTo(el); redraw(); renderPanel();
+    toast('Punkte antippen, festhalten und auf die richtige Stelle im Luftbild ziehen', 5000);
+  }
+  async function endEdit() { editing = null; await save(); redraw(); renderPanel(); }
 
   async function finishPointElement(el) {
     if (el.typ === 'hoehe') {
@@ -245,6 +332,7 @@ export function showProject(root, { id }, nav) {
     }
     delete el.offen;
     measuring = null;
+    if (crosshair) endCrosshair();
     await save();
     toast(`„${el.name}“ gespeichert`);
     redraw(); renderPanel();
@@ -258,6 +346,7 @@ export function showProject(root, { id }, nav) {
   }
 
   async function finishMeasure() {
+    if (crosshair) endCrosshair();
     const el = measuring;
     delete el.offen;
     measuring = null;
@@ -267,6 +356,7 @@ export function showProject(root, { id }, nav) {
   }
 
   async function cancelMeasure() {
+    if (crosshair) { endCrosshair(); }
     const el = measuring;
     if (el.points.length && el.kind !== 'punkt') {
       const a = await menu('Messung beenden?', [
@@ -338,7 +428,7 @@ export function showProject(root, { id }, nav) {
     const p = el.points[i];
     return openModal((m, close) => {
       m.innerHTML = `<h2>${esc(el.name)}: Punkt ${i + 1}</h2>
-        <p style="color:var(--muted)">Genauigkeit bei der Messung: ± ${p.acc < 0.1 ? (p.acc * 100).toFixed(0) + ' cm' : p.acc.toFixed(2) + ' m'}${p.q ? ` (${QUALITY[p.q]})` : ''}${p.n ? `, ${p.n} Messungen gemittelt` : ''}</p>
+        <p style="color:var(--muted)">Genauigkeit bei der Messung: ± ${p.acc < 0.1 ? (p.acc * 100).toFixed(0) + ' cm' : p.acc.toFixed(2) + ' m'}${p.q ? ` (${QUALITY[p.q]})` : ''}${p.n ? `, ${p.n} Messungen gemittelt` : ''}${p.spread != null ? `, Streuung ${p.spread.toFixed(1)} m` : ''}${p.src === 'luftbild' ? ' · am Luftbild gesetzt' : ''}</p>
         <label class="field"><span>Höhe in Metern (leer = keine)</span><input data-f="h" inputmode="decimal" value="${p.h != null ? String(p.h).replace('.', ',') : ''}" placeholder="z. B. 0,00"></label>
         ${p.alt != null ? `<button class="btn secondary block" data-a="alt">Höhe vom Empfänger übernehmen (${fmtNum(Math.round(p.alt * 1000) / 1000)} m)</button>` : ''}
         <div class="row"><button class="btn danger" data-a="del">Punkt löschen</button><button class="btn" data-a="ok">Speichern</button></div>`;
@@ -384,6 +474,7 @@ export function showProject(root, { id }, nav) {
   }
 
   async function elementMenu(el) {
+    if (editing) return;
     if (measuring) { toast('Erst die laufende Messung abschließen'); return; }
     const items = [
       { label: '🔍 Auf Karte zeigen', value: 'zoom' },
@@ -393,6 +484,7 @@ export function showProject(root, { id }, nav) {
     if (el.kind !== 'punkt' && el.points.length) items.push({ label: '📏 Höhen der Punkte', value: 'heights' });
     if (el.kind === 'punkt' && el.points.length) items.push({ label: el.typ === 'baum' ? '📏 Kronendurchmesser' : '📏 Höhe', value: el.typ === 'baum' ? 'diam' : 'pointh' });
     if (el.kind === 'flaeche' && el.points.length >= 3 && subtractableFor(project, el).length) items.push({ label: '➖ Flächen abziehen', value: 'abzug' });
+    if (el.points.length) items.push({ label: '📌 Punkte am Luftbild verschieben', value: 'edit-pts' });
     if (el.kind !== 'punkt') items.push({ label: '➕ Weitere Punkte messen', value: 'cont' });
     items.push({ label: '🗑 Löschen', value: 'del', danger: true });
     const a = await menu(`${el.name} · ${elementMeasure(el, project)}`, items);
@@ -408,6 +500,7 @@ export function showProject(root, { id }, nav) {
       const num = parseNum(v);
       if (v !== undefined) { el.durchmesser = Number.isFinite(num) && num > 0 ? num : undefined; await save(); redraw(); }
     } else if (a === 'abzug') abzugDialog(el);
+    else if (a === 'edit-pts') startEdit(el);
     else if (a === 'cont') continueMeasure(el);
     else if (a === 'del') {
       if (await confirmDialog('Löschen?', `„${el.name}“ wird aus dem Projekt gelöscht.`, { ok: 'Löschen', danger: true })) {

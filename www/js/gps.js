@@ -1,5 +1,5 @@
 // GPS-Empfang: Handy-GPS oder externer GNSS-/RTK-Empfänger. Abonnenten bekommen jede neue Position.
-import { isNative, Geolocation, ExternalGnss } from './native.js';
+import { isNative, Geolocation, ExternalGnss, PhoneGnss } from './native.js';
 
 let watchId = null;
 let last = null;
@@ -10,6 +10,10 @@ const statusListeners = new Set();
 let extStatus = { connected: false, ntrip: 'aus' };
 let lastExt = 0;          // Zeit der letzten externen Position
 let extHooked = false;
+let gnssInfo = null;      // Satelliten-Infos vom Handy (genutzt, L5 …)
+const gnssListeners = new Set();
+export function phoneGnssInfo() { return gnssInfo; }
+export function onPhoneGnss(fn) { gnssListeners.add(fn); if (gnssInfo) fn(gnssInfo); return () => gnssListeners.delete(fn); }
 
 export const QUALITY = { 0: 'kein Fix', 1: 'GPS', 2: 'DGPS', 4: 'RTK fix', 5: 'RTK float', 6: 'geschätzt' };
 
@@ -64,9 +68,18 @@ export async function startGps() {
       if (perm.location !== 'granted') perm = await Geolocation.requestPermissions({ permissions: ['location'] });
       if (perm.location !== 'granted') return extStatus.connected;
     } catch (e) { console.warn(e); return extStatus.connected; }
-    watchId = await Geolocation.watchPosition(
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0, minimumUpdateInterval: 500, interval: 1000 },
-      (pos, err) => { if (pos) onInternal(toFix(pos)); else if (err) console.warn('GPS', err); });
+    // Bevorzugt: reines GNSS vom Chip (ohne WLAN-/Funkzellen-Ortung) mit Satelliten-Infos.
+    try {
+      await PhoneGnss.addListener('position', p => onInternal({ lat: p.lat, lon: p.lon, acc: p.acc, alt: p.alt ?? null, altAcc: p.altAcc ?? null, t: p.t, src: 'handy', used: p.used, l5: p.l5 }));
+      await PhoneGnss.addListener('gnss', g => { gnssInfo = g; gnssListeners.forEach(f => { try { f(g); } catch (e) { console.error(e); } }); });
+      await PhoneGnss.start();
+      watchId = 'gnss';
+    } catch (e) {
+      console.warn('Reines GNSS nicht verfügbar, nutze Standortdienst', e);
+      watchId = await Geolocation.watchPosition(
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0, minimumUpdateInterval: 500, interval: 1000 },
+        (pos, err) => { if (pos) onInternal(toFix(pos)); else if (err) console.warn('GPS', err); });
+    }
     return true;
   }
   if (!navigator.geolocation) return false;
@@ -77,7 +90,7 @@ export async function startGps() {
 
 export async function stopGps() {
   if (watchId === null) return;
-  if (isNative) await Geolocation.clearWatch({ id: watchId });
+  if (isNative) { if (watchId === 'gnss') await PhoneGnss.stop(); else await Geolocation.clearWatch({ id: watchId }); }
   else navigator.geolocation.clearWatch(watchId);
   watchId = null;
 }

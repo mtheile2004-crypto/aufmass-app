@@ -116,3 +116,15 @@ input, select { font: inherit; }
 .check-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #eee; font-size: 17px; }
 .check-row input { width: 24px; height: 24px; accent-color: var(--green); }
 .gps-dot.rtk { box-shadow: 0 0 0 3px #a5d6a7; }
+.avg-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; margin: 10px 0; }
+.avg-stats b { display: block; font-size: 20px; }
+.avg-stats span { font-size: 12px; color: var(--muted); }
+.shotrow .btn.huge { flex: 3; margin: 6px 0 8px; }
+.shotrow .btn.secondary { flex: 1; margin: 6px 0 8px; font-size: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 4px; }
+.shotrow small { font-size: 12px; font-weight: 600; }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; z-index: 460; pointer-events: none; }
+.crosshair::before, .crosshair::after { content: ''; position: absolute; background: #ff1744; box-shadow: 0 0 2px #fff; }
+.crosshair::before { left: 29px; top: 0; width: 2px; height: 60px; }
+.crosshair::after { top: 29px; left: 0; height: 2px; width: 60px; }
+.crosshair div { position: absolute; left: 22px; top: 22px; width: 16px; height: 16px; border: 2px solid #ff1744; border-radius: 50%; }
+.drag-handle { width: 30px; height: 30px; border-radius: 15px; background: rgba(255,235,59,.85); border: 3px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }

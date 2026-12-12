@@ -71,3 +71,23 @@ export function averageFixes(fixes) {
   acc = fixes.reduce((s, f) => s + f.acc, 0) / fixes.length;
   return { lat, lon, acc };
 }
+
+function median(arr) { const a = [...arr].sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+
+// Robuste Mittelung: verwirft ungenaue Messungen und Ausreißer, mittelt den Rest gewichtet.
+// Liefert {lat, lon, acc, spread, used, total}. acc = typische Genauigkeitsangabe des Chips, spread = Streuung der Messungen in m.
+export function robustAverage(fixes) {
+  if (!fixes.length) return null;
+  const accMed = median(fixes.map(f => f.acc));
+  let good = fixes.filter(f => f.acc <= Math.max(accMed * 1.5, accMed + 2));
+  if (!good.length) good = fixes;
+  const o = { lat: median(good.map(f => f.lat)), lon: median(good.map(f => f.lon)) };
+  const d = good.map(f => { const q = enu(f, o); return Math.hypot(q.x, q.y); });
+  const dMed = median(d);
+  const lim = Math.max(dMed * 2.5, 1);
+  let kept = good.filter((f, i) => d[i] <= lim);
+  if (kept.length < Math.min(3, good.length)) kept = good;
+  const avg = averageFixes(kept);
+  const spread = Math.sqrt(kept.reduce((s, f) => { const q = enu(f, avg); return s + q.x * q.x + q.y * q.y; }, 0) / kept.length);
+  return { lat: avg.lat, lon: avg.lon, acc: median(kept.map(f => f.acc)), spread, used: kept.length, total: fixes.length };
+}

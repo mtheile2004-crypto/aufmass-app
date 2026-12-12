@@ -6,16 +6,24 @@ const KAPITEL = [
       <li>Auf der Startseite <b>＋ Neues Projekt</b> tippen und die Baustelle benennen, z. B. „Garten Müller“.</li>
       <li>Warten, bis unten der Punkt <b style="color:#2e7d32">grün</b> oder <b style="color:#b8860b">gelb</b> ist.</li>
       <li><b>Fläche</b>, <b>Linie</b> oder <b>Punkt</b> tippen, Typ wählen, <b>Los geht's</b>.</li>
-      <li>Zur ersten Ecke gehen, <b>📍 Punkt messen</b>. Das Handy dabei ruhig halten.</li>
+      <li>Zur ersten Ecke gehen, <b>📍 Punkt messen</b> und das Handy ruhig halten, bis die Messung fertig ist (20 Sekunden). Oder mit <b>✛ Luftbild</b> die Ecke im Luftbild anklicken.</li>
       <li>Alle weiteren Ecken nacheinander messen, dann <b>✓ Abschließen</b>.</li>
     </ol>`],
-  ['GPS-Genauigkeit', `
-    <p>Unten steht immer, wie genau dein Standort gerade ist:</p>
-    <ul><li><b style="color:#2e7d32">Grün</b> (bis ± 3 m): gut.</li>
-    <li><b style="color:#b8860b">Gelb</b> (bis ± 8 m): brauchbar, kurz warten hilft oft.</li>
-    <li><b style="color:#c62828">Rot</b>: ungenau. Weg von Hauswänden und Bäumen, freie Sicht zum Himmel suchen.</li></ul>
-    <p>Jeder Punkt wird ein paar Sekunden gemittelt (einstellbar unter ☰ auf der Startseite). Handy-GPS ist kein Vermessungsgerät: rechne mit 1 bis 3 Metern Abweichung, bei schlechtem Empfang mehr. Für ein grobes Aufmaß und die Planung reicht das, für exakte Maße nachmessen.</p>
-    <p><b>Tipp:</b> In den Android-Einstellungen unter Standort die „Google-Standortgenauigkeit“ einschalten und das Handy flach in der Hand halten, Display nach oben.</p>`],
+  ['Wie genau ist das Handy?', `
+    <p>Ehrlich gesagt: Ein Handy misst draußen meist auf <b>2 bis 5 Meter</b> genau, auch das S26 Ultra. Hauswände, Bäume und Wolken machen es schlechter. Die App holt heraus, was geht:</p>
+    <ul><li>Sie nutzt direkt den GNSS-Chip (GPS, Galileo, GLONASS, BeiDou, wenn vorhanden auch die zweite Frequenz L5) und keine WLAN-Ortung. Unten siehst du, wie viele Satelliten genutzt werden.</li>
+    <li>Jeder Punkt wird <b>20 Sekunden</b> gemessen (einstellbar). Ungenaue Werte und Ausreißer werden verworfen, der Rest gemittelt. „Streuung“ zeigt, wie stark die Werte schwanken.</li></ul>
+    <p><b>So wird es genauer:</b></p>
+    <ul><li>Vor dem ersten Punkt 1 bis 2 Minuten draußen mit App offen warten, bis die Genauigkeit sich beruhigt.</li>
+    <li>Eine Fläche zügig in einem Rutsch messen: Der Fehler wandert langsam, deshalb passen Punkte, die kurz nacheinander gemessen werden, besser zueinander als die absolute Lage.</li>
+    <li>Handy flach und ruhig halten, nicht in die Hosentasche zwischendurch.</li>
+    <li><b>Am genauesten:</b> Punkte im amtlichen Luftbild setzen oder nachschieben (siehe nächstes Kapitel). Die Luftbilder von NRW und Niedersachsen sind auf etwa einen halben Meter lagegenau.</li></ul>
+    <p>Für Zentimeter braucht es einen externen RTK-Empfänger (siehe Kapitel unten).</p>`],
+  ['Punkte am Luftbild setzen oder verschieben', `
+    <p>Überall, wo man die Ecke im Luftbild erkennt (Hausecken, Terrassenkanten, Wegränder), ist das Luftbild genauer als das Handy-GPS.</p>
+    <ul><li><b>Neu setzen:</b> Beim Messen neben „Punkt messen“ auf <b>✛ Luftbild</b> tippen. Die Karte so schieben, dass das rote Fadenkreuz auf der Ecke liegt, dann <b>Punkt hier setzen</b>. GPS-Messung und Luftbild kannst du innerhalb einer Fläche mischen.</li>
+    <li><b>Nachschieben:</b> Fläche antippen › <b>Punkte am Luftbild verschieben</b>. Gelbe Punkte festhalten und an die richtige Stelle ziehen, dann <b>Fertig</b>.</li></ul>
+    <p>Tipp: Kartenart 🗺 auf „Luftbild (amtlich NRW/NI …)“ stellen und weit hineinzoomen.</p>`],
   ['Flächen messen', `
     <p>Für Rasen, Beete, Terrassen, Gebäude und so weiter. Die Ecken nacheinander ablaufen und jeweils <b>Punkt messen</b> tippen. Den Startpunkt <b>nicht</b> ein zweites Mal messen: Beim Abschließen wird die Fläche automatisch geschlossen. Während des Messens siehst du den Abstand zum Startpunkt und die bisherige Fläche in m².</p>
     <p><b>↶ Zurück</b> löscht den zuletzt gemessenen Punkt. <b>✕ Abbrechen</b> fragt, ob du die bisherigen Punkte behalten willst.</p>`],

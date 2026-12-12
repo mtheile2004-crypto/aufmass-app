@@ -16,3 +16,4 @@ export const Share = plugin('Share');
 export const App = plugin('App');
 export const AppTools = plugin('AppTools');
 export const ExternalGnss = plugin('ExternalGnss');
+export const PhoneGnss = plugin('PhoneGnss');

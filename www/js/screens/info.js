@@ -17,13 +17,17 @@ export function showInfo(root, _args, nav) {
     <p class="upd-status" style="color:var(--muted);text-align:center"></p>
     <div class="section-title">Messen</div>
     <div class="info-list">
-      <label class="item" style="align-items:center"><span>Mittelung pro Punkt</span>
+      <label class="item" style="align-items:center"><span>Messdauer pro Punkt</span>
         <select data-f="mittel" style="padding:8px;border-radius:8px;border:1px solid var(--border)">
-          <option value="0">aus (sofort)</option><option value="3">3 Sekunden</option><option value="5">5 Sekunden</option><option value="10">10 Sekunden</option><option value="20">20 Sekunden</option>
+          <option value="5">5 Sekunden</option><option value="10">10 Sekunden</option><option value="20">20 Sekunden</option><option value="30">30 Sekunden</option><option value="60">60 Sekunden</option>
+        </select></label>
+      <label class="item" style="align-items:center"><span>Nur Messungen besser als</span>
+        <select data-f="grenz" style="padding:8px;border-radius:8px;border:1px solid var(--border)">
+          <option value="0">alle nutzen</option><option value="3">± 3 m</option><option value="5">± 5 m</option><option value="8">± 8 m</option>
         </select></label>
     </div>
     <button class="btn secondary block" data-a="receiver" style="margin-top:10px">📡 Externer GNSS-/RTK-Empfänger</button>
-    <p style="color:var(--muted);font-size:14px;margin:8px 4px 0">Längeres Mitteln macht Punkte etwas genauer. Dabei das Handy ruhig auf dem Punkt halten.</p>
+    <p style="color:var(--muted);font-size:14px;margin:8px 4px 0">Längeres Messen glättet Sprünge des Handy-GPS. Ausreißer werden automatisch verworfen. Mit „Jetzt übernehmen“ kannst du früher abbrechen.</p>
     <div class="section-title">Anleitung</div>
     <button class="btn block" data-a="manual">📖 Anleitung öffnen</button>
     <div class="section-title">Download-Seite</div>
@@ -32,8 +36,11 @@ export function showInfo(root, _args, nav) {
   content.querySelector('[data-a=receiver]').onclick = () => nav.go('receiver');
   content.querySelector('[data-a=manual]').onclick = () => nav.go('manual');
   const mittel = content.querySelector('[data-f=mittel]');
-  mittel.value = String(settings.get('mittelung', 3));
-  mittel.onchange = () => { settings.set('mittelung', Number(mittel.value)); toast('Gespeichert'); };
+  mittel.value = String(settings.get('mittelzeit', 20));
+  mittel.onchange = () => { settings.set('mittelzeit', Number(mittel.value)); toast('Gespeichert'); };
+  const grenz = content.querySelector('[data-f=grenz]');
+  grenz.value = String(settings.get('grenzwert', 0));
+  grenz.onchange = () => { settings.set('grenzwert', Number(grenz.value)); toast('Gespeichert'); };
 
   getVersion().then(v => { content.querySelector('.ver').textContent = `${v.versionName} (${v.versionCode})`; });
 
