@@ -128,3 +128,7 @@ input, select { font: inherit; }
 .crosshair::after { top: 29px; left: 0; height: 2px; width: 60px; }
 .crosshair div { position: absolute; left: 22px; top: 22px; width: 16px; height: 16px; border: 2px solid #ff1744; border-radius: 50%; }
 .drag-handle { width: 30px; height: 30px; border-radius: 15px; background: rgba(255,235,59,.85); border: 3px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.menu-item { display: flex; align-items: center; gap: 10px; }
+.mi-icon { display: inline-flex; width: 24px; justify-content: center; color: var(--muted); }
+.eye { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.eye.on { color: var(--green-dark); }

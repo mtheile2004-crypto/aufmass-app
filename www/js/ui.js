@@ -70,7 +70,7 @@ export function confirmDialog(title, text, { ok = 'OK', danger = false } = {}) {
 export function menu(title, items) {
   return openModal((m, close) => {
     m.innerHTML = (title ? `<h2>${esc(title)}</h2>` : '') +
-      items.map((it, i) => `<button class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}">${esc(it.label)}</button>`).join('');
+      items.map((it, i) => `<button class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}">${it.icon ? `<span class="mi-icon">${it.icon}</span>` : ''}${esc(it.label)}</button>`).join('');
     m.querySelectorAll('.menu-item').forEach(b => b.onclick = () => close(items[+b.dataset.i].value));
   });
 }

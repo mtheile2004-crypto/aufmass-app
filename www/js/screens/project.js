@@ -3,6 +3,7 @@ import { h, esc, toast, openModal, confirmDialog, menu, prompt } from '../ui.js'
 import { startGps, onFix, lastFix, accuracyClass, QUALITY, externalStatus } from '../gps.js';
 import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
+import { ICON_EYE, ICON_EYE_OFF } from '../icons.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
 import { toLocal, area, length, dist, fmtM, fmtM2, robustAverage } from '../geo.js';
 import { subtractInfo, subtractableFor, dropReferences } from '../abzug.js';
@@ -54,6 +55,9 @@ export function showProject(root, { id }, nav) {
   const map = createMap(wrap.querySelector('#map'));
   const lmap = map.leaflet;
   const drawLayer = L.layerGroup().addTo(lmap);
+  // Kartengröße nachführen, wenn sich das Bedienfeld unten in der Höhe ändert (sonst stimmt die Kartenmitte nicht).
+  const ro = new ResizeObserver(() => lmap.invalidateSize({ pan: false }));
+  ro.observe(wrap.querySelector('#map'));
   let follow = true;
 
   root.querySelector('[data-a=back]').onclick = () => nav.back();
@@ -304,7 +308,11 @@ export function showProject(root, { id }, nav) {
     renderPanel();
   }
   async function setCrosshairPoint() {
-    const c = lmap.getCenter();
+    lmap.invalidateSize({ pan: false });
+    // Exakt die Mitte des sichtbaren Fadenkreuzes in Kartenkoordinaten umrechnen
+    const ch = wrap.querySelector('.crosshair').getBoundingClientRect();
+    const mp = lmap.getContainer().getBoundingClientRect();
+    const c = lmap.containerPointToLatLng([ch.left + ch.width / 2 - mp.left, ch.top + ch.height / 2 - mp.top]);
     if (!addPoint({ lat: c.lat, lon: c.lng, acc: 0.5, src: 'luftbild', h: null, t: new Date().toISOString() })) return;
     const el = measuring;
     if (el.kind === 'punkt') { endCrosshair(); await finishPointElement(el); return; }
@@ -478,7 +486,7 @@ export function showProject(root, { id }, nav) {
     if (measuring) { toast('Erst die laufende Messung abschließen'); return; }
     const items = [
       { label: '🔍 Auf Karte zeigen', value: 'zoom' },
-      { label: el.visible ? '🙈 Ausblenden' : '👁 Einblenden', value: 'vis' },
+      { label: el.visible ? 'Ausblenden' : 'Einblenden', icon: el.visible ? ICON_EYE_OFF : ICON_EYE, value: 'vis' },
       { label: '✏️ Typ und Name ändern', value: 'edit' },
     ];
     if (el.kind !== 'punkt' && el.points.length) items.push({ label: '📏 Höhen der Punkte', value: 'heights' });
@@ -545,7 +553,7 @@ export function showProject(root, { id }, nav) {
         m.innerHTML = `<h2>Elemente im Projekt</h2>` + (els.length ? `
           <div class="btnrow" style="margin-bottom:8px"><button class="btn secondary" data-a="all">Alle einblenden</button><button class="btn secondary" data-a="none">Alle ausblenden</button></div>
           ${els.map((el, i) => `<div class="el-row" data-i="${i}">
-            <button class="eye ${el.visible ? 'on' : ''}" data-v="${i}" aria-label="Ein-/Ausblenden">${el.visible ? '👁' : '—'}</button>
+            <button class="eye ${el.visible ? 'on' : ''}" data-v="${i}" aria-label="Ein-/Ausblenden">${el.visible ? ICON_EYE : ICON_EYE_OFF}</button>
             <span class="swatch" style="background:${typeInfo(el).color}"></span>
             <div class="main"><div class="title">${esc(el.name)}${el.offen ? ' <span class="badge">offen</span>' : ''}</div>
             <div class="sub">${esc(typeInfo(el).label)} · ${esc(elementMeasure(el, project))}</div></div></div>`).join('')}`
@@ -640,6 +648,7 @@ export function showProject(root, { id }, nav) {
   if (isNative) AppTools.keepScreenOn({ on: true });
 
   return () => {
+    ro.disconnect();
     unsub();
     map.destroy();
     if (isNative) AppTools.keepScreenOn({ on: false });
