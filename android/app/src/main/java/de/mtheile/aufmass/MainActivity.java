@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppToolsPlugin.class);
         registerPlugin(ExternalGnssPlugin.class);
         registerPlugin(PhoneGnssPlugin.class);
+        registerPlugin(ArMeasurePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

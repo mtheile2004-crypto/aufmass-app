@@ -2,7 +2,7 @@ import { loadProject, saveProject, newId, settings } from '../store.js';
 import { h, esc, toast, openModal, confirmDialog, menu, prompt } from '../ui.js';
 import { startGps, onFix, lastFix, accuracyClass, QUALITY, externalStatus } from '../gps.js';
 import { createMap } from '../map.js';
-import { AppTools, isNative } from '../native.js';
+import { AppTools, isNative, ArMeasure } from '../native.js';
 import { ICON_EYE, ICON_EYE_OFF } from '../icons.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
 import { toLocal, area, length, dist, fmtM, fmtM2, robustAverage, arcIntersection } from '../geo.js';
@@ -407,9 +407,9 @@ export function showProject(root, { id }, nav) {
     panel.innerHTML = gps + `<div class="measure-head"><b>${esc(measuring.name)}</b> <span>Punkt per Maß</span></div>
       <div class="bg-grid">
         <label class="field"><span>Festpunkt A</span><select data-f="a">${opt(bogen.a)}</select></label>
-        <label class="field"><span>Abstand zu A (m)</span><input data-f="ra" inputmode="decimal" value="${esc(bogen.ra)}" placeholder="z. B. 4,35"></label>
+        <div class="field"><span>Abstand zu A (m)</span><div class="inrow"><input data-f="ra" inputmode="decimal" value="${esc(bogen.ra)}" placeholder="4,35"><button class="cam-btn" data-cam="ra" aria-label="Mit Kamera messen">📷</button></div></div>
         <label class="field"><span>Festpunkt B</span><select data-f="b">${opt(bogen.b)}</select></label>
-        <label class="field"><span>Abstand zu B (m)</span><input data-f="rb" inputmode="decimal" value="${esc(bogen.rb)}" placeholder="z. B. 6,10"></label>
+        <div class="field"><span>Abstand zu B (m)</span><div class="inrow"><input data-f="rb" inputmode="decimal" value="${esc(bogen.rb)}" placeholder="6,10"><button class="cam-btn" data-cam="rb" aria-label="Mit Kamera messen">📷</button></div></div>
       </div><div class="bg-info"></div>
       <div class="btnrow"><button class="btn secondary" data-a="bogenoff">Abbrechen</button><button class="btn" data-a="bogenok" disabled>✓ Punkt übernehmen</button></div>`;
     const sel = (f) => panel.querySelector(`[data-f=${f}]`);
@@ -421,10 +421,34 @@ export function showProject(root, { id }, nav) {
       sel(k).oninput = () => { bogen[k] = sel(k).value; bogen.sel = 0; updateBogenInfo(); drawBogen(false); };
       sel(k).onchange = () => drawBogen(true);
     });
+    panel.querySelectorAll('[data-cam]').forEach(btn => btn.onclick = () => cameraMeasure(btn.dataset.cam));
     panel.querySelector('[data-a=bogenoff]').onclick = endBogen;
     panel.querySelector('[data-a=bogenok]').onclick = takeBogen;
     updateBogenInfo();
   }
+  // Abstand mit der Kamera (AR) messen und ins Feld übernehmen.
+  async function cameraMeasure(k) {
+    if (!isNative) { toast('Nur in der Android-App möglich'); return; }
+    const label = k === 'ra' ? 'A' : 'B';
+    if (!settings.get('arHinweis', false)) {
+      const ok = await confirmDialog('Strecke mit der Kamera messen', `Handy auf Festpunkt ${label} richten, „Punkt A setzen“, dann auf den neuen Punkt zielen und „Punkt B setzen“. Übernommen wird der waagerechte Abstand. Funktioniert bei Tageslicht auf Boden mit Struktur (Rasen, Pflaster, Kies), bis etwa 10 bis 15 m am genauesten.`, { ok: 'Kamera starten' });
+      if (!ok) return;
+      settings.set('arHinweis', true);
+    }
+    try {
+      const r = await ArMeasure.measure({ title: `Abstand zu Festpunkt ${label} (${findPoint(bogen[k[1]])?.label || label})` });
+      if (r.cancelled || !(r.horizontal > 0)) return;
+      const v = (Math.round(r.horizontal * 100) / 100).toFixed(2).replace('.', ',');
+      bogen[k] = v;
+      const inp = panel.querySelector(`[data-f=${k}]`);
+      if (inp) inp.value = v;
+      updateBogenInfo(); drawBogen(true);
+      toast(`Abstand zu ${label}: ${v} m (waagerecht)`);
+    } catch (e) {
+      toast(e.message || String(e), 6000);
+    }
+  }
+
   async function setFestpunkt() {
     lmap.invalidateSize({ pan: false });
     const ch = wrap.querySelector('.crosshair').getBoundingClientRect();

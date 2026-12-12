@@ -32,6 +32,7 @@ const KAPITEL = [
     <ol><li><b>Festpunkt A</b> und <b>B</b> wählen: zwei schon vorhandene Punkte, z. B. zwei Hausecken. Gibt es noch keine, „＋ Neuer Festpunkt am Luftbild“ wählen und die Ecke mit dem Fadenkreuz setzen.</li>
     <li>Mit dem Maßband die <b>Luftlinie</b> vom neuen Punkt zu A und zu B messen und eintragen.</li>
     <li>Auf der Karte erscheinen zwei Kreise mit zwei Schnittpunkten (1 und 2). Den richtigen antippen und <b>Punkt übernehmen</b>.</li></ol>
+    <p><b>Ohne Maßband:</b> Neben jedem Abstandsfeld ist ein <b>📷</b>. Damit misst du die Strecke mit der Kamera: Fadenkreuz auf den Festpunkt, „Punkt A setzen“, dann auf den neuen Punkt zielen, „Punkt B setzen“, „Übernehmen“. Übernommen wird der <b>waagerechte</b> Abstand (für den Plan richtig, auch am Hang). Bis etwa 10 bis 15 m ist das auf wenige Zentimeter genau, bei längeren Strecken rechne mit 1 bis 3 %. Es braucht Tageslicht und Boden mit Struktur (Rasen, Pflaster, Kies), unter Bäumen geht es gut. Beim ersten Mal fragt Android nach der Kamera-Erlaubnis.</p>
     <p>Am genauesten wird es, wenn A, B und der neue Punkt ungefähr ein Dreieck bilden. Liegt der Punkt fast auf der Linie A–B, warnt die App („schleifender Schnitt“). Die Festpunkte bleiben gespeichert und sind beim nächsten Punkt schon ausgewählt.</p>`],
   ['Linien messen', `
     <p>Für Leitungen, Zäune, Mauern, Hecken, Einfassungen und Rinnen. Punkte entlang der Linie messen, Anfang und Ende müssen nicht zusammenfallen. Bei Leitungen kannst du die Art wählen (Wasser, Strom, Schmutz-, Regenwasser, Drainage, Gas).</p>`],

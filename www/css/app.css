@@ -144,3 +144,6 @@ input, select { font: inherit; }
 .bg-mark.sol { width: 30px; height: 30px; border-radius: 15px; background: #9e9e9e; }
 .bg-mark.sol.on { background: #2e7d32; }
 .shotrow .btn.huge { flex: 2.4; }
+.inrow { display: flex; gap: 6px; }
+.inrow input { flex: 1; min-width: 0; }
+.cam-btn { width: 44px; border-radius: 8px; background: #e3e8e3; font-size: 20px; flex-shrink: 0; }
