@@ -6,7 +6,7 @@ const KAPITEL = [
       <li>Auf der Startseite <b>＋ Neues Projekt</b> tippen und die Baustelle benennen, z. B. „Garten Müller“.</li>
       <li>Warten, bis unten der Punkt <b style="color:#2e7d32">grün</b> oder <b style="color:#b8860b">gelb</b> ist.</li>
       <li><b>Fläche</b>, <b>Linie</b> oder <b>Punkt</b> tippen, Typ wählen, <b>Los geht's</b>.</li>
-      <li>Zur ersten Ecke gehen, <b>📍 Punkt messen</b> und das Handy ruhig halten, bis die Messung fertig ist (20 Sekunden). Oder mit <b>✛ Luftbild</b> die Ecke im Luftbild anklicken.</li>
+      <li>Zur ersten Ecke gehen, <b>📍 Punkt messen</b> und das Handy ruhig halten, bis die Messung fertig ist (20 Sekunden). Oder mit <b>✛ Luftbild</b> die Ecke im Luftbild anklicken, oder mit <b>📏 Maß</b> per Maßband von zwei Festpunkten aus.</li>
       <li>Alle weiteren Ecken nacheinander messen, dann <b>✓ Abschließen</b>.</li>
     </ol>`],
   ['Wie genau ist das Handy?', `
@@ -27,6 +27,12 @@ const KAPITEL = [
   ['Flächen messen', `
     <p>Für Rasen, Beete, Terrassen, Gebäude und so weiter. Die Ecken nacheinander ablaufen und jeweils <b>Punkt messen</b> tippen. Den Startpunkt <b>nicht</b> ein zweites Mal messen: Beim Abschließen wird die Fläche automatisch geschlossen. Während des Messens siehst du den Abstand zum Startpunkt und die bisherige Fläche in m².</p>
     <p><b>↶ Zurück</b> löscht den zuletzt gemessenen Punkt. <b>✕ Abbrechen</b> fragt, ob du die bisherigen Punkte behalten willst.</p>`],
+  ['Punkt per Maß (unter Bäumen, im Hausschatten)', `
+    <p>Wo GPS versagt, misst du mit Maßband oder Laser. Beim Messen auf <b>📏 Maß</b> tippen:</p>
+    <ol><li><b>Festpunkt A</b> und <b>B</b> wählen: zwei schon vorhandene Punkte, z. B. zwei Hausecken. Gibt es noch keine, „＋ Neuer Festpunkt am Luftbild“ wählen und die Ecke mit dem Fadenkreuz setzen.</li>
+    <li>Mit dem Maßband die <b>Luftlinie</b> vom neuen Punkt zu A und zu B messen und eintragen.</li>
+    <li>Auf der Karte erscheinen zwei Kreise mit zwei Schnittpunkten (1 und 2). Den richtigen antippen und <b>Punkt übernehmen</b>.</li></ol>
+    <p>Am genauesten wird es, wenn A, B und der neue Punkt ungefähr ein Dreieck bilden. Liegt der Punkt fast auf der Linie A–B, warnt die App („schleifender Schnitt“). Die Festpunkte bleiben gespeichert und sind beim nächsten Punkt schon ausgewählt.</p>`],
   ['Linien messen', `
     <p>Für Leitungen, Zäune, Mauern, Hecken, Einfassungen und Rinnen. Punkte entlang der Linie messen, Anfang und Ende müssen nicht zusammenfallen. Bei Leitungen kannst du die Art wählen (Wasser, Strom, Schmutz-, Regenwasser, Drainage, Gas).</p>`],
   ['Einzelpunkte', `

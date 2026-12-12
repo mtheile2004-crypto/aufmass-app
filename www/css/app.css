@@ -132,3 +132,15 @@ input, select { font: inherit; }
 .mi-icon { display: inline-flex; width: 24px; justify-content: center; color: var(--muted); }
 .eye { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .eye.on { color: var(--green-dark); }
+.bg-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0 8px; margin-top: 6px; }
+.bg-grid .field { margin-bottom: 6px; }
+.bg-grid .field input, .bg-grid .field select { padding: 9px; }
+.bg-info { margin: 2px 0 8px; }
+.bg-sel .btn { padding: 10px 6px; }
+.bg-err { color: var(--red); font-size: 14px; line-height: 1.35; }
+.bg-warn { background: #fff8e1; border: 1px solid #ffe082; border-radius: 8px; padding: 8px; font-size: 13px; margin-top: 6px; line-height: 1.35; }
+.bg-mark { width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff; border: 2px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.bg-mark.fp { background: #ff1744; }
+.bg-mark.sol { width: 30px; height: 30px; border-radius: 15px; background: #9e9e9e; }
+.bg-mark.sol.on { background: #2e7d32; }
+.shotrow .btn.huge { flex: 2.4; }

@@ -5,7 +5,7 @@ import { createMap } from '../map.js';
 import { AppTools, isNative } from '../native.js';
 import { ICON_EYE, ICON_EYE_OFF } from '../icons.js';
 import { FLAECHEN, LINIEN, PUNKTE, LEITUNGSARTEN, typeInfo, kindLabel } from '../types.js';
-import { toLocal, area, length, dist, fmtM, fmtM2, robustAverage } from '../geo.js';
+import { toLocal, area, length, dist, fmtM, fmtM2, robustAverage, arcIntersection } from '../geo.js';
 import { subtractInfo, subtractableFor, dropReferences } from '../abzug.js';
 import { visibleElements, referenceCandidates, buildJson, drawPlan, buildPdf, saveFile, safeName } from '../export.js';
 
@@ -55,6 +55,7 @@ export function showProject(root, { id }, nav) {
   const map = createMap(wrap.querySelector('#map'));
   const lmap = map.leaflet;
   const drawLayer = L.layerGroup().addTo(lmap);
+  const bogenLayer = L.layerGroup().addTo(lmap);
   // Kartengröße nachführen, wenn sich das Bedienfeld unten in der Höhe ändert (sonst stimmt die Kartenmitte nicht).
   const ro = new ResizeObserver(() => lmap.invalidateSize({ pan: false }));
   ro.observe(wrap.querySelector('#map'));
@@ -158,6 +159,16 @@ export function showProject(root, { id }, nav) {
       panel.querySelector('[data-a=done]').onclick = endEdit;
       return;
     }
+    if (measuring && crosshair && bogen) {
+      panel.innerHTML = gps + `<div class="measure-head"><b>Neuer Festpunkt</b> <span>am Luftbild</span></div>
+        <button class="btn huge" data-a="setfp">✛ Festpunkt hier setzen</button>
+        <div class="btnrow"><button class="btn secondary" data-a="crossoff">Abbrechen</button></div>
+        <div class="hint">Fadenkreuz auf eine gut erkennbare Ecke im Luftbild legen, z. B. eine Hausecke, von der aus du mit dem Maßband misst.</div>`;
+      panel.querySelector('[data-a=setfp]').onclick = setFestpunkt;
+      panel.querySelector('[data-a=crossoff]').onclick = endCrosshair;
+      return;
+    }
+    if (measuring && bogen) { renderBogenPanel(gps); return; }
     if (measuring && crosshair) {
       panel.innerHTML = gps + `<div class="measure-head"><b>${esc(measuring.name)}</b> <span>Punkt am Luftbild setzen</span></div>
         <button class="btn huge" data-a="set">✛ Punkt hier setzen</button>
@@ -187,7 +198,8 @@ export function showProject(root, { id }, nav) {
     const canFinish = el.kind === 'flaeche' ? n >= 3 : el.kind === 'linie' ? n >= 2 : false;
     panel.innerHTML = gps + `<div class="measure-head"><b>${esc(el.name)}</b> <span>${esc(kindLabel(el.kind))} · ${info}</span></div>${toStart}
       <div class="btnrow shotrow"><button class="btn huge" data-a="shot" ${averaging ? 'disabled' : ''}>📍 Punkt messen</button>
-        <button class="btn secondary" data-a="cross" title="Am Luftbild setzen">✛<small>Luftbild</small></button></div>
+        <button class="btn secondary" data-a="cross" title="Am Luftbild setzen">✛<small>Luftbild</small></button>
+        <button class="btn secondary" data-a="bogen" title="Punkt per Maß">📏<small>Maß</small></button></div>
       <div class="btnrow">
         <button class="btn secondary" data-a="cancel">${el.kind === 'punkt' ? 'Abbrechen' : '✕ Abbrechen'}</button>
         ${el.kind !== 'punkt' ? `<button class="btn secondary" data-a="undo" ${n ? '' : 'disabled'}>↶ Zurück</button>
@@ -196,6 +208,7 @@ export function showProject(root, { id }, nav) {
       <div class="hint">${el.kind === 'flaeche' ? 'Ecke für Ecke ablaufen. Den Startpunkt nicht nochmal messen, die Fläche schließt sich beim Abschließen.' : el.kind === 'linie' ? 'Punkte entlang der Linie messen, dann abschließen.' : 'Auf den Punkt stellen und messen.'}</div>`;
     panel.querySelector('[data-a=shot]').onclick = shoot;
     panel.querySelector('[data-a=cross]').onclick = startCrosshair;
+    panel.querySelector('[data-a=bogen]').onclick = startBogen;
     panel.querySelector('[data-a=cancel]').onclick = cancelMeasure;
     panel.querySelector('[data-a=undo]')?.addEventListener('click', undoPoint);
     panel.querySelector('[data-a=finish]')?.addEventListener('click', finishMeasure);
@@ -320,6 +333,128 @@ export function showProject(root, { id }, nav) {
     await save(); redraw(); renderPanel();
   }
 
+  // ---------- Punkt per Maß (Bogenschnitt) ----------
+  let bogen = null; // {a, b, ra, rb, sel}
+  function pointCandidates() {
+    const out = [];
+    for (const el of project.elemente) {
+      el.points.forEach((p, i) => out.push({ key: `${el.id}:${i}`, label: el.kind === 'punkt' ? el.name : `${el.name} P${i + 1}`, p }));
+    }
+    return out;
+  }
+  function findPoint(key) { return pointCandidates().find(c => c.key === key); }
+  function startBogen() {
+    const last = settings.get('bogenFest', {});
+    const ok = k => k && findPoint(k);
+    bogen = { a: ok(last.a) ? last.a : '', b: ok(last.b) ? last.b : '', ra: '', rb: '', sel: 0 };
+    renderPanel(); drawBogen();
+  }
+  function endBogen() { bogen = null; bogenLayer.clearLayers(); renderPanel(); }
+  function bogenResult() {
+    if (!bogen || !bogen.a || !bogen.b) return null;
+    const A = findPoint(bogen.a), B = findPoint(bogen.b);
+    if (!A || !B) return null;
+    const ra = parseNum(bogen.ra), rb = parseNum(bogen.rb);
+    if (!(ra > 0) || !(rb > 0)) return { A, B };
+    return { A, B, ...arcIntersection(A.p, B.p, ra, rb), ra, rb };
+  }
+  function drawBogen(fit = true) {
+    bogenLayer.clearLayers();
+    const r = bogenResult();
+    if (!r) return;
+    const mk = (pt, txt, cls) => L.marker([pt.lat, pt.lon], { interactive: false, icon: L.divIcon({ className: '', html: `<div class="bg-mark ${cls}">${txt}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(bogenLayer);
+    mk(r.A.p, 'A', 'fp'); mk(r.B.p, 'B', 'fp');
+    L.polyline([[r.A.p.lat, r.A.p.lon], [r.B.p.lat, r.B.p.lon]], { color: '#ff1744', weight: 1.5, dashArray: '4 4', interactive: false }).addTo(bogenLayer);
+    if (r.ra) L.circle([r.A.p.lat, r.A.p.lon], { radius: r.ra, color: '#ff1744', weight: 1.5, fill: false, interactive: false }).addTo(bogenLayer);
+    if (r.rb) L.circle([r.B.p.lat, r.B.p.lon], { radius: r.rb, color: '#ff1744', weight: 1.5, fill: false, interactive: false }).addTo(bogenLayer);
+    const lls = [[r.A.p.lat, r.A.p.lon], [r.B.p.lat, r.B.p.lon]];
+    (r.solutions || []).forEach((sol, i) => {
+      const m = L.marker([sol.lat, sol.lon], { icon: L.divIcon({ className: '', html: `<div class="bg-mark sol ${bogen.sel === i ? 'on' : ''}">${i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(bogenLayer);
+      m.on('click', () => { bogen.sel = i; drawBogen(false); updateBogenInfo(); });
+      lls.push([sol.lat, sol.lon]);
+    });
+    if (fit && (r.ra || r.rb)) {
+      const pad = Math.max(r.ra || 0, r.rb || 0);
+      const bounds = L.latLngBounds(lls);
+      [r.A.p, r.B.p].forEach(pt => bounds.extend(L.latLng(pt.lat, pt.lon).toBounds(2 * pad)));
+      follow = false;
+      lmap.fitBounds(bounds.pad(0.05), { maxZoom: 22 });
+    }
+  }
+  function bogenInfoHtml() {
+    const r = bogenResult();
+    if (r && r.error) return { html: `<div class="bg-err">${esc(r.error)}</div>`, can: false };
+    if (r && r.solutions) {
+      const sol = r.solutions[Math.min(bogen.sel, r.solutions.length - 1)];
+      let html = r.solutions.length > 1 ? `<div class="btnrow bg-sel">${r.solutions.map((x, i) => `<button class="btn ${bogen.sel === i ? '' : 'secondary'}" data-sol="${i}">Lösung ${i + 1}</button>`).join('')}</div><div class="hint">Die richtige Lösung antippen (auch auf der Karte).</div>` : '<div class="hint">Die Kreise berühren sich in genau einem Punkt.</div>';
+      if (sol.angle < 30 || sol.angle > 150) html += `<div class="bg-warn">Schleifender Schnitt (${Math.round(sol.angle)}°): Der Punkt liegt fast auf der Linie A–B, kleine Messfehler verschieben ihn stark. Besser einen Festpunkt wählen, der seitlich liegt.</div>`;
+      return { html, can: true };
+    }
+    if (r) return { html: `<div class="hint">Abstand A–B laut Karte: ${fmtM(dist(...toLocal([r.A.p, r.B.p])))}</div>`, can: false };
+    return { html: '<div class="hint">Zwei Festpunkte wählen (z. B. Hausecken) und mit dem Maßband die Abstände zum neuen Punkt messen.</div>', can: false };
+  }
+  function updateBogenInfo() {
+    const box = panel.querySelector('.bg-info');
+    if (!box) return;
+    const { html, can } = bogenInfoHtml();
+    box.innerHTML = html;
+    panel.querySelector('[data-a=bogenok]').disabled = !can;
+    box.querySelectorAll('[data-sol]').forEach(b => b.onclick = () => { bogen.sel = +b.dataset.sol; updateBogenInfo(); drawBogen(false); });
+  }
+  function renderBogenPanel(gps) {
+    const cands = pointCandidates();
+    const opt = sel => `<option value="">(wählen)</option>` + cands.map(c => `<option value="${esc(c.key)}" ${c.key === sel ? 'selected' : ''}>${esc(c.label)}</option>`).join('') + `<option value="__neu">＋ Neuer Festpunkt am Luftbild …</option>`;
+    panel.innerHTML = gps + `<div class="measure-head"><b>${esc(measuring.name)}</b> <span>Punkt per Maß</span></div>
+      <div class="bg-grid">
+        <label class="field"><span>Festpunkt A</span><select data-f="a">${opt(bogen.a)}</select></label>
+        <label class="field"><span>Abstand zu A (m)</span><input data-f="ra" inputmode="decimal" value="${esc(bogen.ra)}" placeholder="z. B. 4,35"></label>
+        <label class="field"><span>Festpunkt B</span><select data-f="b">${opt(bogen.b)}</select></label>
+        <label class="field"><span>Abstand zu B (m)</span><input data-f="rb" inputmode="decimal" value="${esc(bogen.rb)}" placeholder="z. B. 6,10"></label>
+      </div><div class="bg-info"></div>
+      <div class="btnrow"><button class="btn secondary" data-a="bogenoff">Abbrechen</button><button class="btn" data-a="bogenok" disabled>✓ Punkt übernehmen</button></div>`;
+    const sel = (f) => panel.querySelector(`[data-f=${f}]`);
+    ['a', 'b'].forEach(k => sel(k).onchange = () => {
+      if (sel(k).value === '__neu') { bogen.neuFuer = k; startCrosshair(); return; }
+      bogen[k] = sel(k).value; bogen.sel = 0; settings.set('bogenFest', { a: bogen.a, b: bogen.b }); updateBogenInfo(); drawBogen();
+    });
+    ['ra', 'rb'].forEach(k => {
+      sel(k).oninput = () => { bogen[k] = sel(k).value; bogen.sel = 0; updateBogenInfo(); drawBogen(false); };
+      sel(k).onchange = () => drawBogen(true);
+    });
+    panel.querySelector('[data-a=bogenoff]').onclick = endBogen;
+    panel.querySelector('[data-a=bogenok]').onclick = takeBogen;
+    updateBogenInfo();
+  }
+  async function setFestpunkt() {
+    lmap.invalidateSize({ pan: false });
+    const ch = wrap.querySelector('.crosshair').getBoundingClientRect();
+    const mp = lmap.getContainer().getBoundingClientRect();
+    const c = lmap.containerPointToLatLng([ch.left + ch.width / 2 - mp.left, ch.top + ch.height / 2 - mp.top]);
+    const n = project.elemente.filter(e => /^Festpunkt \d+$/.test(e.name)).length + 1;
+    const el = { id: newId('e'), kind: 'punkt', typ: 'punkt', name: `Festpunkt ${n}`, visible: true, points: [{ lat: c.lat, lon: c.lng, acc: 0.5, src: 'luftbild', h: null, t: new Date().toISOString() }], created: new Date().toISOString() };
+    // vor dem laufenden Element einfügen, damit die Messung offen bleibt
+    project.elemente.splice(project.elemente.indexOf(measuring), 0, el);
+    bogen[bogen.neuFuer || (bogen.a ? 'b' : 'a')] = `${el.id}:0`;
+    settings.set('bogenFest', { a: bogen.a, b: bogen.b });
+    await save();
+    toast(`${el.name} gesetzt`);
+    crosshair = false; wrap.querySelector('.crosshair')?.remove();
+    redraw(); renderPanel(); drawBogen();
+  }
+  async function takeBogen() {
+    const r = bogenResult();
+    if (!r || !r.solutions) return;
+    const sol = r.solutions[Math.min(bogen.sel, r.solutions.length - 1)];
+    const acc = Math.max(r.A.p.acc || 0.5, r.B.p.acc || 0.5);
+    if (!addPoint({ lat: sol.lat, lon: sol.lon, acc, src: 'mass', mass: { a: r.A.label, b: r.B.label, ra: r.ra, rb: r.rb }, h: null, t: new Date().toISOString() })) return;
+    const el = measuring;
+    bogen.ra = ''; bogen.rb = ''; bogen.sel = 0;
+    bogenLayer.clearLayers();
+    if (el.kind === 'punkt') { bogen = null; await finishPointElement(el); return; }
+    toast(`Punkt ${el.points.length} per Maß gesetzt`);
+    await save(); redraw(); renderPanel();
+  }
+
   // Bearbeiten: Punkte eines Elements auf dem Luftbild verschieben.
   let editing = null;
   function startEdit(el) {
@@ -355,6 +490,7 @@ export function showProject(root, { id }, nav) {
 
   async function finishMeasure() {
     if (crosshair) endCrosshair();
+    if (bogen) endBogen();
     const el = measuring;
     delete el.offen;
     measuring = null;
@@ -365,6 +501,7 @@ export function showProject(root, { id }, nav) {
 
   async function cancelMeasure() {
     if (crosshair) { endCrosshair(); }
+    if (bogen) endBogen();
     const el = measuring;
     if (el.points.length && el.kind !== 'punkt') {
       const a = await menu('Messung beenden?', [

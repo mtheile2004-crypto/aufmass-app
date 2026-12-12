@@ -91,3 +91,33 @@ export function robustAverage(fixes) {
   const spread = Math.sqrt(kept.reduce((s, f) => { const q = enu(f, avg); return s + q.x * q.x + q.y * q.y; }, 0) / kept.length);
   return { lat: avg.lat, lon: avg.lon, acc: median(kept.map(f => f.acc)), spread, used: kept.length, total: fixes.length };
 }
+
+// Bogenschnitt: Punkt aus Abständen rA zu A und rB zu B (alle {lat, lon}, Abstände in m).
+// Liefert {solutions: [{lat, lon, angle}], error} – angle = Schnittwinkel in Grad (gut: 30–150°).
+export function arcIntersection(A, B, rA, rB) {
+  const b = enu(B, A);
+  const d = Math.hypot(b.x, b.y);
+  if (d < 0.05) return { error: 'Die beiden Festpunkte liegen (fast) aufeinander. Bitte zwei verschiedene Punkte wählen.' };
+  if (!(rA > 0) || !(rB > 0)) return { error: 'Bitte beide Abstände eingeben.' };
+  const a = (rA * rA - rB * rB + d * d) / (2 * d);
+  let h2 = rA * rA - a * a;
+  if (h2 < 0) {
+    // Kleine Messungenauigkeiten erlauben (bis 2 % bzw. 5 cm)
+    const tol = Math.max(0.05, 0.02 * Math.max(rA, rB));
+    if (rA + rB < d - tol) return { error: `Die Kreise berühren sich nicht: Die Abstände zusammen (${(rA + rB).toFixed(2).replace('.', ',')} m) sind kürzer als der Abstand A–B (${d.toFixed(2).replace('.', ',')} m).` };
+    if (Math.abs(rA - rB) > d + tol) return { error: `Die Kreise schneiden sich nicht: Ein Abstand ist um mehr als A–B (${d.toFixed(2).replace('.', ',')} m) größer als der andere.` };
+    h2 = 0;
+  }
+  const h = Math.sqrt(h2);
+  const ux = b.x / d, uy = b.y / d;
+  const mx = a * ux, my = a * uy;
+  const m = metersPerDeg(A.lat);
+  const pts = [[mx - h * uy, my + h * ux], [mx + h * uy, my - h * ux]];
+  const solutions = (h === 0 ? [pts[0]] : pts).map(([x, y]) => {
+    const v1 = { x: -x, y: -y }, v2 = { x: b.x - x, y: b.y - y };
+    const cos = (v1.x * v2.x + v1.y * v2.y) / (Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1);
+    const angle = Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+    return { lat: A.lat + y / m.lat, lon: A.lon + x / m.lon, angle };
+  });
+  return { solutions, dAB: d };
+}
